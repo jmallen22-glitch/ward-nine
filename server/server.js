@@ -9,6 +9,8 @@ import { WebSocketServer } from 'ws';
 import { Room, RULES, TICK } from '../public/shared/room.js';
 import { cleanCode } from '../public/shared/catalog.js';
 
+const LATEST = process.env.LATEST || '1.4';      // the version on the website. Older games are told about it
+const newer = (a, b) => { const [x, y] = [a, b].map(v => v.split('.').map(Number)); return x[0] > y[0] || (x[0] === y[0] && x[1] > y[1]); };
 const PORT = +process.env.PORT || 8080;
 const MAX_CLIENTS = +process.env.MAX_CLIENTS || 400;
 const MAX_PER_IP = +process.env.MAX_PER_IP || 24;
@@ -43,10 +45,10 @@ for (const k of STAFF) { k.bad = !k.name || !goodKey(k.key); if (k.bad) console.
 const KEYS = STAFF.filter(k => !k.bad), MODS_FILE = process.env.MODS_FILE || fileURLToPath(new URL('../data/moderators.json', import.meta.url));
 // Moderators (M, level 1) and co-owners (C, level 2) get a pass that their game keeps. It is signed with OWNER_KEY, so it still works after the server restarts
 // and forgets everything, and nobody can make one up. Changing OWNER_KEY cancels every pass. Without an OWNER_KEY, passes last until the restart.
-const SIGN = goodKey(process.env.OWNER_KEY?.trim()) ? process.env.OWNER_KEY.trim().toUpperCase() : randomBytes(32), PASS = /^[MC][A-HJKMNP-Z2-9]{21}$/;
+const SIGN = goodKey(process.env.OWNER_KEY?.trim()) ? process.env.OWNER_KEY.trim().toUpperCase() : randomBytes(32), PASS = /^[MCO][A-HJKMNP-Z2-9]{21}$/;
 const sign = s => { const d = createHmac('sha256', SIGN).update('ward-nine-pass:' + s).digest(); let o = ''; for (let i = 0; i < 14; i++) o += letters[d[i] % letters.length]; return o; };
-const newPass = level => { const s = (level === 2 ? 'C' : 'M') + Array.from({ length: 7 }, () => letters[randomInt(letters.length)]).join(''); return s + sign(s); };
-const checkPass = k => { if (!PASS.test(k)) return null; const s = k.slice(0, 8); return !gone.has(s) && timingSafeEqual(Buffer.from(sign(s)), Buffer.from(k.slice(8))) ? { pass: s, level: s[0] === 'C' ? 2 : 1 } : null; };
+const newPass = level => { const s = ' MCO'[level] + Array.from({ length: 7 }, () => letters[randomInt(letters.length)]).join(''); return s + sign(s); };
+const checkPass = k => { if (!PASS.test(k)) return null; const s = k.slice(0, 8); return !gone.has(s) && timingSafeEqual(Buffer.from(sign(s)), Buffer.from(k.slice(8))) ? { pass: s, level: 'MCO'.indexOf(s[0]) + 1 } : null; };
 let gone = new Set(); try { const l = JSON.parse(readFileSync(MODS_FILE, 'utf8')); if (Array.isArray(l.gone)) gone = new Set(l.gone); } catch { /* no pass has been taken back yet */ }
 function saveGone() { try { mkdirSync(dirname(MODS_FILE), { recursive: true }); writeFileSync(MODS_FILE, JSON.stringify({ gone: [...gone] })); } catch (e) { console.warn('Could not save the list of cancelled passes', e.message); } }
 const tries = new Map();            // address -> [failed staff logins, time they are forgotten]
@@ -102,7 +104,8 @@ function leave(ws) {
   e.clients.delete(ws.pid); e.room.leave(ws.pid); ws.entry = null;
 }
 function enter(ws, m) {
-  leave(ws);
+  leave(ws); ws.ver = /^\d+\.\d+$/.test(m.ver) ? m.ver : ''; ws.sid = typeof m.sid === 'string' && m.sid.length > 7 ? m.sid.slice(0, 40) : '';
+  if (ws.sid) for (const o of wss.clients) if (o !== ws && o.sid === ws.sid) { leave(o); o.terminate(); }      // the same game coming back after its connection broke
   if (rooms.size > 500) return err(ws, 'The server is full. Try again soon');
   let e;
   const full = e => e.clients.size >= RULES.maxHumans;
@@ -110,7 +113,7 @@ function enter(ws, m) {
     // A private code is whatever a group agrees on: the first person in opens the room, the rest join it.
     const code = cleanCode(m.code);
     if (!code) return err(ws, 'Codes are 3 to 8 letters or numbers');
-    e = rooms.get(code) || openRoom({ priv: true, modded: !!m.modded }, code);
+    e = rooms.get(code) || (m.pub ? openRoom({ priv: false, modded: !!m.modded }) : openRoom({ priv: true, modded: !!m.modded }, code));      // pub: coming back to an open room that has gone
     if (full(e)) return err(ws, 'That room is full');
   } else if (m.how === 'create') {
     e = openRoom({ priv: true, modded: !!m.modded });
@@ -125,6 +128,7 @@ function enter(ws, m) {
   e.joining = null; e.clients.set(id, ws); e.empty = 0;
   ws.pid = id; ws.entry = e; if (ws.staff) e.room.players.get(id).staff = ws.level;
   e.room.roster();
+  if (newer(LATEST, ws.ver || '1.3')) setTimeout(() => push(ws, JSON.stringify({ t: 'ev', e: 'say', s: `Version ${LATEST} is out. Get it at ward-nine.onrender.com` })), 7000);
 }
 
 function dropStaff(ws) { ws.staff = ws.pass = null; ws.level = 0; const p = ws.entry?.room.players.get(ws.pid); if (p) { p.staff = 0; p.hidden = false; p.mods.clear(); p.roomOn = []; ws.entry.room.mixMods(); ws.entry.room.roster(); } push(ws, JSON.stringify({ t: 'staff', on: false })); }
@@ -137,7 +141,8 @@ function staffLogin(ws, key) {
     return PASS.test(k) ? undefined : err(ws, 'That staff key is not right');
   }
   ws.staff = hit.name || p?.name || 'Staff'; ws.level = hit.level; ws.pass = hit.pass || null; if (p) { p.staff = hit.level; ws.entry.room.roster(); }
-  push(ws, JSON.stringify({ t: 'staff', on: true, name: ws.staff, level: hit.level })); console.warn('staff', JSON.stringify({ at: new Date().toISOString(), staff: ws.staff, action: 'login', level: hit.level }));
+  // The owner types the real key once. After that the game keeps a pass instead, so the key itself is never stored on a headset
+  push(ws, JSON.stringify({ t: 'staff', on: true, name: ws.staff, level: hit.level, key: hit.level === 3 && !hit.pass ? newPass(3) : undefined })); console.warn('staff', JSON.stringify({ at: new Date().toISOString(), staff: ws.staff, action: 'login', level: hit.level }));
 }
 
 const server = http.createServer(async (req, res) => {
@@ -172,7 +177,7 @@ server.on('upgrade', (req, sock, head) => {
 });
 wss.on('connection', ws => {
   perIp.set(ws.ip, (perIp.get(ws.ip) || 0) + 1);
-  ws.alive = true; ws.tokens = 60; ws.voice = 40; ws.muted = new Set();
+  ws.alive = true; ws.seen = Date.now(); ws.tokens = 60; ws.voice = 40; ws.muted = new Set();
   ws.on('pong', () => { ws.alive = true; });
   ws.on('message', (data, binary) => {
     if (binary) return voice(ws, data);
@@ -180,11 +185,13 @@ wss.on('connection', ws => {
     let m; try { m = JSON.parse(data); } catch { return; }
     if (!m || typeof m !== 'object') return;
     try {
+      if (m.t === 's') ws.seen = Date.now();
       if (m.t === 'enter') { if (ws.tokens > 8) { ws.tokens -= 8; enter(ws, m); } }
       else if (m.t === 'leave') leave(ws);
       else if (m.t === 'mute') { if (ws.muted.size < 64 && Number.isInteger(m.id)) m.on ? ws.muted.add(m.id) : ws.muted.delete(m.id); }
       else if (m.t === 'staff' && m.a === 'login') staffLogin(ws, m.key);
-      else if (m.t === 'ping') push(ws, JSON.stringify({ t: 'pong', c: m.c }));
+      else if (m.t === 'ping') { push(ws, JSON.stringify({ t: 'pong', c: m.c })); speed(ws, m); }
+      else if (m.t === 'oops') { if ((ws.oops = (ws.oops || 0) + 1) <= 4) console.warn('game problem', JSON.stringify({ ver: ws.ver, what: String(m.s || '').replace(/[^\x20-\x7e]/g, ' ').slice(0, 500) })); }
       else ws.entry?.room.handle(ws.pid, m);
     } catch (e) { console.error('message failed', e); }
   });
@@ -207,9 +214,16 @@ function voice(ws, data) {
   }
 }
 
+/** Once a minute, how smoothly a headset is running, so that lag can be found and fixed. No names and no addresses. */
+function speed(ws, m) {
+  const n = v => (Number.isFinite(v) ? Math.round(v * 10) / 10 : undefined); if (!Number.isFinite(m.f)) return; const w = ws.slow ??= { f: [], ms: [] }; w.f.push(m.f); if (m.ms > 0) w.ms.push(m.ms); if (Date.now() - (ws.told || 0) < 60000 || w.f.length < 5) return; ws.told = Date.now();
+  const mid = a => a.sort((x, y) => x - y)[a.length >> 1]; console.warn('speed', JSON.stringify({ ver: ws.ver, fps: n(mid(w.f)), worst: n(w.f[0]), of: n(m.hz), ms: n(mid(w.ms)), eyes: n(m.e * 100), here: ws.entry?.clients.size, headset: String(m.d || '').replace(/[^\w ]/g, '').slice(0, 24) })); ws.slow = null;
+}
+
 let last = performance.now();
 const loop = setInterval(() => {
   const now = performance.now(), dt = Math.min(0.25, (now - last) / 1000); last = now;
+  const quiet = Date.now(); for (const ws of wss.clients) if (quiet - ws.seen > 120000) { ws.seen = quiet; ws.close(4000, 'Asleep'); }      // a headset that was put down. It comes back by itself when it wakes
   for (const ws of wss.clients) { ws.tokens = Math.min(60, ws.tokens + 45 * dt); ws.voice = Math.min(40, ws.voice + 30 * dt); }
   for (const [code, e] of rooms) {
     if (!e.clients.size) { e.empty += dt; if (e.empty > 20) rooms.delete(code); continue; }

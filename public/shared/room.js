@@ -1,7 +1,7 @@
 // One room. Most of the time people roam the base for loot while the monsters roam for them ('roam').
 // Somebody can also start a round of Be the Monster ('hunt') on one of three maps. Runs on the server; solo play in Unity has a C# copy.
 import * as M from './map.js';
-import { cleanLook, cleanName, okName, makeName, randomLook, MODS, MOD_IDS, MONSTERS, monster, levelOf, MODES } from './catalog.js';
+import { cleanLook, cleanName, okName, makeName, randomLook, MODS, MOD_IDS, MONSTERS, monster, levelOf, MODES, SOUNDS } from './catalog.js';
 
 export const RULES = {
   hunt: 180, results: 9, downTime: 6, reviveTime: 1.2, headStart: 10, callHunt: 25, voted: 3, huntGap: 60,
@@ -10,6 +10,8 @@ export const RULES = {
 };
 export const TICK = 1 / 20;
 const HOST_MODS = new Set(MODS.filter(m => m.host).map(m => m.id)), OWNER_MODS = new Set(MODS.filter(m => m.owner).map(m => m.id));
+/** Co-owners get the owner's own mods, but only the owner can change everybody else. */
+const mayUse = (p, x) => !OWNER_MODS.has(x) || p.staff >= (HOST_MODS.has(x) ? 3 : 2);
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const r2 = n => Math.round(n * 100) / 100;
@@ -25,7 +27,7 @@ export class Room {
     this.phase = 'roam'; this.clock = 0; this.time = 0; this.time0 = 0; this.arena = 'base'; this.mode = 'classic'; this.callT = 0; this.nextHunt = 0;
     this.winner = ''; this.ores = M.ORES.map((o, id) => ({ ...o, id, hp: RULES.oreHits, back: 0 }));
     this.loot = []; this.layLoot();
-    this.roomMods = new Set();
+    this.roomMods = new Set(); this.cutT = 150 + rand() * 120;
   }
   get humans() { return [...this.players.values()].filter(p => !p.bot); }
   get monster() { return [...this.players.values()].find(p => p.role === 'monster' && !p.still); }
@@ -36,6 +38,8 @@ export class Room {
 
   // ---------- people
   get shift() { return this.mode === 'shift'; }
+  /** How long a round lasts. Infection spreads fast, so it is shorter. */
+  get long() { return this.mode === 'infect' ? 120 : RULES.hunt; }
   make(o) {
     const p = {
       id: this.nextId++, name: '', look: null, bot: false, role: 'miner', st: 'up', x: 0, y: 1, z: 0, yaw: 0, pitch: 0,
@@ -89,7 +93,7 @@ export class Room {
     if (m.t === 'mine') return this.mine(p, m.id);
     if (m.t === 'mods') {
       if (!(this.modded || p.staff) || !Array.isArray(m.on)) return;
-      const on = m.on.filter(x => MOD_IDS.has(x) && (p.staff >= 2 || !OWNER_MODS.has(x)));
+      const on = m.on.filter(x => MOD_IDS.has(x) && mayUse(p, x));
       p.mods = new Set(on.filter(x => !HOST_MODS.has(x)));
       p.roomOn = on.filter(x => HOST_MODS.has(x)); this.mixMods();
       return this.roster();
@@ -117,7 +121,7 @@ export class Room {
     this.arena = win(Object.keys(M.ARENAS), a); this.mode = Math.max(...b) ? win(MODES, b) : 'classic'; this.start(this.pick(l));
   }
   /** What is on for the whole room: everything the host and staff have switched on, so two of them do not undo each other. */
-  mixMods() { this.roomMods = new Set(this.frozen ? ['freeze'] : []); for (const p of this.players.values()) if (p.id === this.host || p.staff) for (const x of p.roomOn || []) if (p.staff >= 2 || !OWNER_MODS.has(x)) this.roomMods.add(x); }
+  mixMods() { this.roomMods = new Set(this.frozen ? ['freeze'] : []); for (const p of this.players.values()) if (p.id === this.host || p.staff) for (const x of p.roomOn || []) if (mayUse(p, x)) this.roomMods.add(x); }
   /** Staff tools. The server decides who is staff: see server.js. Level 1 is a moderator, 2 a co-owner and 3 the owner. */
   onStaff(p, m) {
     const q = this.players.get(m.id), a = m.a;
@@ -136,6 +140,7 @@ export class Room {
     if (p.staff >= 2) {      // the owner's own page
       const all = this.humans.filter(h => h !== p), who = m.all ? all : q && !q.bot && q !== p ? [q] : [];
       if (a === 'launch') return this.ev({ e: 'launch', ids: who.map(h => h.id), by: p.name });
+      if (a === 'sound') { if (!SOUNDS.some(s => s.id === m.k) || this.time0 - (p.rang ?? -9) < 0.5) return; p.rang = this.time0; return this.ev({ e: 'sound', id: p.id, k: m.k }); }
       if (a === 'stun') { for (const h of who) if (h.st === 'up') h.stunT = 5; return; }
       if (a === 'gift') { if (this.time0 - (p.gave ?? -9) < 1) return; p.gave = this.time0; return this.ev({ e: 'gift', ids: who.map(h => h.id), n: 50, by: p.name }); }
       if (a === 'bringall') { if (M.roomAt(p.x, p.z).startsWith('Staff')) return this.send(p.id, { t: 'ev', e: 'say', s: 'Step out of the staff room first. Players cannot go in' }); for (const h of all) if (h.st === 'up' && !h.lobby) this.spawnAt(h, { x: p.x, y: p.y, z: p.z }); return; }
@@ -293,7 +298,7 @@ export class Room {
     let n = Math.floor(this.rand() * A.start.length);
     for (const p of this.players.values()) {
       if (p.hidden) continue;
-      Object.assign(p, { role: pack.has(p) ? 'monster' : 'miner', st: 'up', downT: 0, revT: 0, stunT: 0, slowT: 0, powerT: 0, cdPower: 0, cdShriek: 12, cdGrab: 0, cdShift: 0, noise: 0, mask: null, want: false, lobby: false, vote: null, okx: undefined, okz: undefined });
+      Object.assign(p, { role: pack.has(p) ? 'monster' : 'miner', st: 'up', turned: false, downT: 0, revT: 0, stunT: 0, slowT: 0, powerT: 0, cdPower: 0, cdShriek: 12, cdGrab: 0, cdShift: 0, noise: 0, mask: null, want: false, lobby: false, vote: null, okx: undefined, okz: undefined });
       this.spawnAt(p, pack.has(p) ? this.pick(A.monster) : A.start[n++ % A.start.length]); p.okx = p.x; p.okz = p.z; if (p.bot && pack.has(p)) p.cdPower = 6;
     }
     this.phase = 'hunt'; this.time = 0; this.winner = ''; this.roster();
@@ -307,7 +312,7 @@ export class Room {
   }
   /** Experience for winning: monsters who caught everybody, and people who were still standing at the end. */
   prize(p, winner) {
-    const n = p.hidden || p.mods.size || this.roomMods.has('safeall') ? 0 : winner === 'monster' ? (p.role === 'monster' ? RULES.winXp : 0) : p.role === 'miner' && (p.st === 'up' || p.st === 'down') ? RULES.liveXp : 0;
+    const n = p.hidden || p.mods.size || this.roomMods.has('safeall') ? 0 : winner === 'monster' ? (p.role === 'monster' ? (p.turned ? RULES.winXp / 2 : RULES.winXp) : 0) : p.role === 'miner' && (p.st === 'up' || p.st === 'down') ? RULES.liveXp : 0;
     if (n) { p.xp += n; this.send(p.id, { t: 'ev', e: 'xp', n, total: p.xp, win: 1 }); }
   }
   /** Computer-run people and monsters step around each other and around you, instead of passing through. */
@@ -315,7 +320,7 @@ export class Room {
     const all = [...this.players.values()].filter(p => p.st === 'up' && !p.hidden);
     for (const p of all) if (p.bot) for (const q of all) {
       if (p === q || Math.abs(p.y - q.y) > 1.4) continue; const hunting = p.role !== q.role, r = hunting ? 0.55 : 0.85; let dx = p.x - q.x, dz = p.z - q.z, d = Math.hypot(dx, dz); if (d >= r) continue;
-      if (d < 0.01) { dx = p.id > q.id ? 0.01 : -0.01; dz = 0.004; d = Math.hypot(dx, dz); } const k = (r - d) * (q.bot ? 0.5 : 1) / d, s = { x: p.x + dx * k, y: 0.7, z: p.z + dz * k }; M.collide(s, 0.35);
+      if (d < 0.01) { dx = p.id > q.id ? 0.01 : -0.01; dz = 0.004; d = Math.hypot(dx, dz); } const k = (r - d) * (q.bot ? 0.5 : 1) / d, side = 0.075 / d, s = { x: p.x + dx * k - dz * side, y: 0.7, z: p.z + dz * k + dx * side }; M.collide(s, 0.35);      // and a step to the side, or two who meet head on would push at each other for ever
       if (M.ceilAt(M.toI(s.x), M.toJ(s.z)) && !(p.role === 'monster' && M.isSafe(s.x, s.z))) { p.x = s.x; p.z = s.z; }
     }
   }
@@ -337,14 +342,16 @@ export class Room {
     if (this.phase === 'roam') {
       this.keepCompany(); this.restock(dt);
       this.tickVote(dt); if (this.phase !== 'roam') return;
+      if ((this.cutT -= dt) <= 0) { this.cutT = 260 + this.rand() * 200; this.ev({ e: 'cut', s: 14 }); }      // now and then the whole hospital goes dark
     }
     for (const p of this.miners) if (!p.hidden) this.tickMiner(p, dt);
     for (const mo of this.monsters) this.tickMonster(mo, dt);
     this.spread();
-    if (this.phase === 'hunt') { if (!this.miners.some(p => !p.hidden && (p.st === 'up' || p.st === 'down'))) this.finish('monster'); else if (this.time > RULES.hunt) this.finish('miners'); }
+    if (this.phase === 'hunt') { if (!this.miners.some(p => !p.hidden && (p.st === 'up' || p.st === 'down'))) this.finish('monster'); else if (this.time > this.long) this.finish('miners'); }
   }
   tickMiner(p, dt) {
     p.stunT = Math.max(0, p.stunT - dt); p.slowT = Math.max(0, (p.slowT || 0) - dt);
+    if (p.st === 'down' && this.mode === 'infect' && this.phase === 'hunt') { if ((p.downT -= dt) <= 0) this.turn(p); return; }
     if (p.st === 'down') {
       const helper = this.miners.find(q => q !== p && q.st === 'up' && dist(q, p) < 1.5);
       if (helper) {
@@ -365,9 +372,14 @@ export class Room {
   }
   catchable(q) { return q.st === 'up' && !q.hidden && !q.mods.has('god') && !this.roomMods.has('safeall') && !M.isSafe(q.x, q.z, q.y); }
   grab(mo, q) {
-    mo.cdGrab = 0.9; if (this.using(mo, 'vanish')) mo.powerT = 0; q.stunT = q.slowT = 0; q.st = 'down'; q.downT = RULES.downTime; q.revT = 0;
+    mo.cdGrab = 0.9; if (this.using(mo, 'vanish')) mo.powerT = 0; q.stunT = q.slowT = 0; q.st = 'down'; q.downT = this.mode === 'infect' && this.phase === 'hunt' ? 2.5 : RULES.downTime; q.by = mo.id; q.revT = 0;
     this.dropLoot(q); q.ore = 0; this.pay(mo, 35);
     this.ev({ e: 'caught', id: q.id, by: mo.id });
+  }
+  /** Infection: whoever is caught gets up again as one of the monsters. */
+  turn(p) {
+    const by = this.players.get(p.by); Object.assign(p, { role: 'monster', st: 'up', downT: 0, turned: true, kind: p.bot ? (by && !by.still ? by.kind : 'hush') : this.allowed(p, p.kind), cdGrab: 1.5, cdShriek: 10, cdPower: 8, cdShift: 0, powerT: 0, stunT: 0, slowT: 0, mask: null, path: null, mode: '', goal: null, okx: p.x, okz: p.z });
+    if (!p.bot) this.send(p.id, { t: 'fix', p: [p.x, Math.max(p.y, 1), p.z] }); p.y = Math.max(p.y, 1); this.ev({ e: 'turned', id: p.id }); this.roster();
   }
   tickMonster(mo, dt) {
     mo.cdShriek -= dt; mo.cdGrab -= dt; mo.cdShift = (mo.cdShift || 0) - dt; mo.stunT = Math.max(0, mo.stunT - dt); mo.cdPower = Math.max(0, (mo.cdPower || 0) - dt); mo.powerT = Math.max(0, (mo.powerT || 0) - dt);
@@ -383,6 +395,8 @@ export class Room {
   }
 
   // ---------- bots
+  /** Whether a bot has been trying to get somewhere for four seconds without getting anywhere. */
+  stuck(p, dt) { if (p.wasX !== undefined && Math.hypot(p.x - p.wasX, p.z - p.wasZ) < 0.7) { if ((p.stay = (p.stay || 0) + dt) > 4) { p.stay = 0; return true; } } else { p.wasX = p.x; p.wasZ = p.z; p.stay = 0; } return false; }
   /** Walks toward (x, z) along the grid. Returns true on arrival. */
   walk(p, x, z, speed, dt, tall) {
     p.rePath = (p.rePath || 0) - dt;
@@ -432,6 +446,7 @@ export class Room {
       if (hurt) { p.mode = 'help'; p.goal = hurt; p.idle = 0; }
       else if (p.mode !== 'roam' || !p.goal || flat(p, p.goal) < 1.6) { p.mode = 'roam'; const [i, j] = !hunt && this.rand() < 0.2 ? [12, 10] : this.pick(roads); p.goal = { x: M.cellX(i), z: M.cellZ(j) }; }
     }
+    if (this.stuck(p, p.idle > 0 || (p.mode === 'help' && p.goal && flat(p, p.goal) < 1.6) ? 0 : dt)) { p.goal = p.path = null; p.mode = ''; }
     if (p.idle > 0) { p.idle -= dt; p.yaw += Math.sin(this.time * 2 + p.id) * dt * 1.5; }     // stop and look around
     else if (p.goal && !(p.mode === 'help' && flat(p, p.goal) < 1) && this.walk(p, p.goal.x, p.goal.z, speed, dt, hunt) && p.mode !== 'help') { p.goal = null; p.mode = ''; p.idle = 1 + this.rand() * 3; }
     this.restHands(p);
@@ -486,6 +501,7 @@ export class Room {
       if (mo.wait !== undefined && (mo.wait -= dt) > 0) { mo.yaw = Math.atan2(mo.x - q.x, mo.z - q.z); return; }
       if (mo.lose <= 0 || mo.wait !== undefined || !q || !this.catchable(q)) { mo.mode = 'hunt'; mo.wait = undefined; const far = M.ARENAS[this.arena].patrol.map(([i, j]) => ({ x: M.cellX(i), z: M.cellZ(j) })).filter(s => flat(s, mo) > 14); mo.goal = this.pick(far); }
     }
+    if (this.stuck(mo, mo.cdGrab > 0 || mo.wait !== undefined ? 0 : dt)) { mo.goal = mo.path = null; mo.mode = 'hunt'; }
     if (!mo.goal || (mo.mode !== 'chase' && flat(mo, mo.goal) < 1.2)) {
       const up = this.miners.filter(q => this.catchable(q));
       const near = up.length && this.rand() < 0.35 + heat * 0.35 ? this.pick(up) : null;
@@ -517,7 +533,7 @@ export class Room {
   // ---------- what clients see
   snapshot() {
     return {
-      t: 'snap', ph: this.phase, ck: Math.ceil(this.phase === 'hunt' ? RULES.hunt - this.time : this.phase === 'over' ? this.clock : this.callT), tm: r2(this.time),
+      t: 'snap', ph: this.phase, ck: Math.ceil(this.phase === 'hunt' ? this.long - this.time : this.phase === 'over' ? this.clock : this.callT), tm: r2(this.time),
       n: this.miners.filter(p => !p.hidden && (p.st === 'up' || p.st === 'down')).length, or: this.ores.map(o => o.hp).join(''), dr: this.doorsOpen ? 1 : 0, mp: this.arena, sh: this.shift ? 1 : 0, vt: this.tally(), w: this.winner,
       ps: [...this.players.values()].map(p => [p.id, p.role === 'monster' ? 1 : 0, p.st, r2(p.x), r2(p.y), r2(p.z), r2(p.yaw), r2(p.pitch),
         p.bot ? 0 : p.l.map(r2), p.bot ? 0 : p.r.map(r2), p.f, p.slowT > 0 ? 1 : 0, r2(p.powerT || 0), r2(p.st === 'down' ? p.downT : p.stunT), Math.max(0, r2(p.cdShriek)), Math.max(0, r2(p.cdPower || 0)), p.mode === 'chase' ? 1 : p.mode === 'seen' ? 2 : 0, p.bag, p.mask ? 1 : 0, Math.max(0, r2(p.cdShift || 0)), p.ore || 0]),

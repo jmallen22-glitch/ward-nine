@@ -9,6 +9,14 @@ export const COSMETICS = {
     { id: 'tophat', name: 'Top hat', price: 160 },
     { id: 'candles', name: 'Candle ring', price: 120, gems: true },
     { id: 'crown', name: 'Crown', price: 240, gems: true },
+    { id: 'nurse', name: 'Nurse cap', price: 100 },
+    { id: 'chef', name: 'Chef hat', price: 90 },
+    { id: 'propeller', name: 'Propeller cap', price: 110 },
+    { id: 'headphones', name: 'Headphones', price: 130 },
+    { id: 'wizard', name: 'Wizard hat', price: 180 },
+    { id: 'pirate', name: 'Pirate hat', price: 200 },
+    { id: 'horns', name: 'Horns', price: 160, gems: true },
+    { id: 'halo', name: 'Halo', price: 300, gems: true },
   ],
   face: [
     { id: 'none', name: 'Plain', price: 0 },
@@ -17,6 +25,10 @@ export const COSMETICS = {
     { id: 'shades', name: 'Shades', price: 110 },
     { id: 'respirator', name: 'Respirator', price: 150 },
     { id: 'beard', name: 'Beard', price: 180 },
+    { id: 'nose', name: 'Clown nose', price: 45 },
+    { id: 'patch', name: 'Eyepatch', price: 60 },
+    { id: 'bandage', name: 'Bandages', price: 80 },
+    { id: 'plague', name: 'Plague mask', price: 220 },
   ],
   suit: [
     { id: 'clay', name: 'Rust', price: 0, color: 0x9a4f30 },
@@ -139,7 +151,9 @@ export const MONSTERS = [
   { id: 'shard', name: 'The Shard', level: 30, line: 'Comes up through the floor', speed: 0.92, reach: 1.3, shriek: 18, power: { id: 'burrow', name: 'Burrow', tip: 'Dig down, and come up close to somebody', every: 24, lasts: 0.8 } },
 ];
 /** Ways to play Be the Monster. */
-export const MODES = ['classic', 'shift', 'duo'];
+export const MODES = ['classic', 'shift', 'duo', 'infect'];
+/** The soundboard, for the owner and co-owners. */
+export const SOUNDS = [{ id: 'airhorn', name: 'Air horn' }, { id: 'boom', name: 'Boom' }, { id: 'boing', name: 'Boing' }, { id: 'drums', name: 'Ba dum tss' }, { id: 'trombone', name: 'Sad trombone' }, { id: 'quack', name: 'Quack' }, { id: 'whoopee', name: 'Whoopee' }, { id: 'laugh', name: 'Evil laugh' }, { id: 'applause', name: 'Applause' }, { id: 'crickets', name: 'Crickets' }, { id: 'scratch', name: 'Record scratch' }, { id: 'laser', name: 'Laser' }, { id: 'honk', name: 'Honk' }, { id: 'ghost', name: 'Ghost' }, { id: 'knock', name: 'Knock knock' }];
 export const monster = id => MONSTERS.find(m => m.id === id) || MONSTERS[0];
 /** Experience needed to go from one level to the next grows a little each time. */
 export const levelOf = xp => { let l = 1, need = 60; xp = Math.max(0, xp | 0); while (xp >= need && l < 50) { xp -= need; l++; need = Math.round(need * 1.25); } return { level: l, into: xp, need }; };

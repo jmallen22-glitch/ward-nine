@@ -141,7 +141,7 @@ export const MONSTER_BOARD = spotAt(7, 8, -1.32, 1.35, 0, 1);
 export const MONSTER_BUTTON = spotAt(8, 8, 0.75, 1, 0, 1); put('x', 8, 8, 0.75, 0, 0, 0.5, 0.95, 0.5); mdl('pedestal', 8, 8, 0.75, 0, 0, 1);
 /** Where people choose the next round: maps on one wall, modes on the other, a way back, and a clock. */
 const vx = cellX(11) + 1.4, vz = cellZ(21) + 1.4;
-export const VOTE = { maps: [-3.2, 0, 3.2].map(o => ({ x: vx + o, y: 1.55, z: vz - 2.78, r: 0 })), modes: [-3.2, 0, 3.2].map(o => ({ x: vx + o, y: 1.55, z: vz + 2.78, r: 2 })), leave: { x: vx - 5.58, y: 1.3, z: vz, r: 1 }, clock: { x: vx + 5.58, y: 1.75, z: vz, r: 3 },
+export const VOTE = { maps: [-3.2, 0, 3.2].map(o => ({ x: vx + o, y: 1.55, z: vz - 2.78, r: 0 })), modes: [-3.75, -1.25, 1.25, 3.75].map(o => ({ x: vx + o, y: 1.55, z: vz + 2.78, r: 2 })), leave: { x: vx - 5.58, y: 1.3, z: vz, r: 1 }, clock: { x: vx + 5.58, y: 1.75, z: vz, r: 3 },
   spawns: [[-1.8, -0.9], [0, -0.9], [1.8, -0.9], [-1.8, 0.9], [0, 0.9], [1.8, 0.9]].map(([x, z]) => ({ x: vx + x, y: 1, z: vz + z })) };
 export const NOTICE_BOARD = spotAt(10, 8, 0.4, 1.7, -1.36, 0); mdl('noticeboard', 10, 8, 0.4, -1.38, 1.7, 0);
 export const MOD_SHOP = spotAt(14, 9, 0.9, 1.1, 0.9, 3); put('x', 14, 9, 0.95, 0.9, 0, 0.7, 1.9, 1.5); mdl('modmachine', 14, 9, 0.95, 0.9, 0, 3);
@@ -179,9 +179,9 @@ export const DISPLAYS = [];
 { const put1 = (slot, n, x, y, z, r) => DISPLAYS.push({ slot, n, x, y, z, r }), X0 = cellX(7) - 1.4, X1 = cellX(9) + 1.4, Z0 = cellZ(11) - 1.4, Z1 = cellZ(13) + 1.4;
   for (const y of [0.85, 1.5]) { box('wood', (X0 + X1) / 2, y - 0.05, Z0 + 0.2, 7.2, 0.05, 0.42); box('wood', X0 + 0.2, y - 0.05, (Z0 + Z1) / 2 + 0.2, 0.42, 0.05, 6.4); }
   box('wood', X0 + 2.7, 0.92, Z1 - 0.17, 3.9, 0.05, 0.34);
-  for (let n = 0; n < 8; n++) put1('hat', n, X0 + 1.35 + (n % 4) * 1.75, n < 4 ? 1.5 : 0.85, Z0 + 0.2, 0);
-  for (let n = 0; n < 6; n++) put1('face', n, X0 + 0.2, n < 3 ? 1.5 : 0.85, Z0 + 1.7 + (n % 3) * 0.95, 1);
-  for (let n = 0; n < 6; n++) put1('lamp', n, X0 + 0.2, n < 3 ? 1.5 : 0.85, Z0 + 4.75 + (n % 3) * 0.95, 1);
+  for (let n = 0; n < 16; n++) put1('hat', n, X0 + 0.95 + (n % 8) * 0.82, n < 8 ? 1.5 : 0.85, Z0 + 0.2, 0);
+  for (let n = 0; n < 10; n++) put1('face', n, X0 + 0.2, n < 5 ? 1.5 : 0.85, Z0 + 1.45 + (n % 5) * 0.62, 1);
+  for (let n = 0; n < 6; n++) put1('lamp', n, X0 + 0.2, n < 3 ? 1.5 : 0.85, Z0 + 5.0 + (n % 3) * 0.8, 1);
   for (let n = 0; n < 4; n++) put1('skin', n, X0 + 1.3 + n * 0.95, 1.15, Z1 - 0.16, 2); }
 export const MIRROR = { x: cellX(9) - 0.25, y: 1.15, z: cellZ(13) + 1.27, r: 2 };
 export const DUMMIES = [-1, 0, 1].map(k => spotAt(8, 12, 0.35, 0, k * 1.35, 1)); for (const k of [-1, 0, 1]) put('plaster', 8, 12, 0.35, k * 1.35, 0, 0.7, 0.3, 0.7);

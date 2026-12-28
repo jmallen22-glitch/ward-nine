@@ -24,7 +24,7 @@ test('rounds of Be the Monster always end on every map, and both sides can win',
 
 test('roaming goes on for ever, monsters are out there from the start and never get into the safe rooms', () => {
   const { r, log } = solo(77); const id = r.join({}), me = r.players.get(id); r.tick(TICK); r.tick(TICK); assert.equal(r.phase, 'roam'); assert.equal(r.monsters.length, 2); assert.equal(r.miners.length, 1 + RULES.friends); assert.ok(isSafe(me.x, me.z), 'you wake up in the safe room');
-  for (let i = 0; i < 20 * 900; i++) { r.tick(TICK); for (const m of r.monsters) assert.ok(!isSafe(m.x, m.z), 'a monster got into a safe room'); }
+  for (let i = 0; i < 20 * 1800; i++) { r.tick(TICK); for (const m of r.monsters) assert.ok(!isSafe(m.x, m.z), 'a monster got into a safe room'); } assert.ok(log.filter(l => l[1].e === 'cut').length >= 3, 'the power goes now and then');
   assert.equal(r.phase, 'roam'); assert.ok(log.some(l => l[1].e === 'caught')); assert.ok(!log.some(l => l[1].e === 'caught' && l[1].id === id), 'nobody is caught at home');
 });
 
@@ -116,7 +116,7 @@ test('the red button leads to a vote, and the round follows it', () => {
   const { r, log } = solo(3); const a = r.players.get(r.join({ look: {} })), b = r.players.get(r.join({ look: {} })); const run = s => { for (let i = 0; i < s / TICK; i++) r.tick(TICK); };
   r.handle(a.id, { t: 'vote', map: 'depot' }); assert.equal(a.vote, undefined, 'no voting from outside'); r.handle(a.id, { t: 'monster' }); assert.equal(M.roomAt(a.x, a.z), 'Voting room'); assert.ok(isSafe(a.x, a.z)); assert.notEqual(M.roomAt(b.x, b.z), 'Voting room');
   r.handle(a.id, { t: 'monster' }); assert.equal(M.roomAt(a.x, a.z), 'Main room'); run(1); assert.equal(r.callT, 0, 'nobody left, so no countdown');
-  r.handle(a.id, { t: 'monster' }); r.handle(b.id, { t: 'monster' }); for (const p of [a, b]) r.handle(p.id, { t: 'vote', map: 'tunnels', mode: 'duo' }); r.handle(b.id, { t: 'vote', map: 'nowhere', mode: 'x' }); assert.deepEqual(r.snapshot().vt, [2, [0, 0, 2], [0, 0, 2]]);
+  r.handle(a.id, { t: 'monster' }); r.handle(b.id, { t: 'monster' }); for (const p of [a, b]) r.handle(p.id, { t: 'vote', map: 'tunnels', mode: 'duo' }); r.handle(b.id, { t: 'vote', map: 'nowhere', mode: 'x' }); assert.deepEqual(r.snapshot().vt, [2, [0, 0, 2], [0, 0, 2, 0]]);
   run(4); assert.equal(r.phase, 'hunt'); assert.equal(r.arena, 'tunnels'); assert.equal(r.monsters.length, 2, 'two monsters'); assert.equal(r.monsters.filter(m => m.bot).length, 1); assert.ok(log.some(l => l[1].e === 'start' && l[1].mode === 'duo'));
   run(60); for (const m of r.monsters) assert.ok(ceilAt(toI(m.x), toJ(m.z)) > 0 && !isSafe(m.x, m.z)); const was = [...r.monsters].filter(m => m.bot)[0]; if (r.phase === 'hunt') assert.ok(Math.hypot(was.x - was.goal?.x || 1, 1) >= 0);
 });
@@ -124,4 +124,17 @@ test('mining alone gives no experience, selling does, and the owner can be any m
   const { r } = solo(5, { bots: false }); const p = r.players.get(r.join({ look: {} })), o = M.ORES[0]; p.x = o.x; p.z = o.z; p.r = [o.x, o.y, o.z]; for (let i = 0; i < 40 && !p.ore; i++) { r.time0 += 0.3; r.mine(p, 0); }
   assert.equal(p.xp, 0); p.x = M.EXCHANGE.x + 1; p.z = M.EXCHANGE.z; r.tick(TICK); assert.equal(p.xp, RULES.oreXp); assert.equal(r.allowed(p, 'stag'), 'hush'); p.staff = 2; assert.equal(r.allowed(p, 'stag'), 'stag');
   const cost = [1, 2, 3, 4, 5].map(n => { let x = 0; while (levelOf(x).level <= n) x++; return x; }); for (let i = 2; i < 5; i++) assert.ok(cost[i] - cost[i - 1] > cost[i - 1] - cost[i - 2], 'each level costs more');
+});
+
+test('infection: whoever is caught becomes a monster, until nobody is left', () => {
+  let monstersWon = 0; for (let seed = 1; seed <= 12; seed++) {
+    const { r, log } = solo(seed * 7); const a = r.players.get(r.join({ look: {} })), b = r.players.get(r.join({ look: {}, xp: 5000, kind: 'warden' })); r.tick(TICK); r.arena = Object.keys(M.ARENAS)[seed % 3]; r.mode = 'infect'; r.start(a); const n = r.players.size, first = r.monsters.length; assert.equal(first, 1); assert.equal(b.role, 'miner');
+    b.x = M.cellX(12); r.grab(a, b); assert.equal(b.st, 'down'); for (let i = 0; i < 55; i++) r.tick(TICK); assert.equal(b.role, 'monster'); assert.equal(b.st, 'up'); assert.equal(b.kind, 'warden', 'the kind they chose'); assert.ok(log.some(l => l[1].e === 'turned' && l[1].id === b.id)); assert.ok(log.some(l => l[0] === b.id && l[1].t === 'fix'));
+    for (let i = 0; i < 20 * 200 && r.phase === 'hunt'; i++) { r.tick(TICK); assert.equal(r.players.size, n); for (const p of r.players.values()) { assert.ok(Number.isFinite(p.x + p.z)); assert.notEqual(p.st, 'out'); } } assert.equal(r.phase, 'over'); if (r.winner === 'monster') { monstersWon++; assert.equal(r.miners.length, 0); } for (let i = 0; i < 20 * 12; i++) r.tick(TICK); assert.equal(r.phase, 'roam'); assert.ok([a, b].every(p => p.role === 'miner' && p.st === 'up')); assert.equal(r.mode, 'classic');
+  }
+  console.log('# infection rounds won by the infected:', monstersWon, 'of 12');
+});
+test('the soundboard is for co-owners, and only plays sounds it knows', () => {
+  const { r, log } = solo(3); const p = r.players.get(r.join({ look: {} })); r.tick(TICK); const n = () => log.filter(l => l[1].e === 'sound').length, hit = k => { r.handle(p.id, { t: 'staff', a: 'sound', k }); };
+  hit('boing'); p.staff = 1; hit('boing'); assert.equal(n(), 0); p.staff = 2; hit('nope'); hit(null); assert.equal(n(), 0); hit('boing'); hit('boing'); assert.equal(n(), 1, 'not twice at once'); for (let i = 0; i < 12; i++) r.tick(TICK); hit('ghost'); assert.equal(n(), 2);
 });

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import WebSocket from 'ws';
 
-const PORT = 18911, proc = spawn('node', ['server/server.js'], { env: { ...process.env, PORT, MAX_PER_IP: 40, TRUST_PROXY: '1', OWNER_KEY: 'CORRECTHORSE99', MODS_FILE: `/tmp/mods-${process.pid}.json` }, stdio: 'pipe' });
+const PORT = 18911, proc = spawn('node', ['server/server.js'], { env: { ...process.env, PORT, MAX_PER_IP: 40, TRUST_PROXY: '1', LATEST: '1.4', OWNER_KEY: 'CORRECTHORSE99', MODS_FILE: `/tmp/mods-${process.pid}.json` }, stdio: 'pipe' });
 await new Promise(r => proc.stdout.once('data', r));
 test.after(() => proc.kill());
 const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -91,7 +91,7 @@ test('a co-owner has the owner\'s mods, and passes survive a restart', async () 
   boss.send({ t: 'staff', a: 'login', key: 'CORRECTHORSE99' }); await boss.until(() => boss.last('staff')?.level === 3);
   boss.send({ t: 'staff', a: 'promote', id: hid }); await hen.until(() => hen.last('staff')?.level === 1); hen.send({ t: 'mods', on: ['gold', 'fly', 'moon'] }); await hen.until(() => of(hen, hid).mods.includes('fly')); assert.deepEqual(of(hen, hid).mods, ['fly'], 'moderators do not get owner mods'); assert.deepEqual(hen.last('roster').roomMods, []);
   boss.send({ t: 'staff', a: 'coown', id: hid }); await hen.until(() => hen.last('staff')?.level === 2); const key = hen.last('staff').key; await hen.until(() => of(hen, hid).rank === 2); assert.equal(of(hen, bossId).rank, 3);
-  hen.send({ t: 'mods', on: ['gold', 'moon'] }); await hen.until(() => of(hen, hid).mods.includes('gold') && hen.last('roster').roomMods.includes('moon'));
+  hen.send({ t: 'mods', on: ['gold', 'moon', 'disco'] }); await hen.until(() => of(hen, hid).mods.includes('gold') && hen.last('roster').roomMods.includes('disco')); assert.deepEqual(hen.last('roster').roomMods, ['disco'], 'only the owner changes everybody');
   boss.send({ t: 'mods', on: ['blackout'] }); await boss.until(() => boss.last('roster').roomMods.length === 2); boss.send({ t: 'mods', on: [] }); await boss.until(() => boss.last('roster').roomMods.length === 1);
   kid.send({ t: 'mods', on: ['gold', 'moon'] }); kid.send({ t: 'staff', a: 'launch', all: true }); await wait(120); assert.deepEqual(of(kid, kidId).mods, []); assert.ok(!kid.log.some(m => m.e === 'launch'));
   hen.send({ t: 'staff', a: 'launch', all: true }); await kid.until(() => kid.log.some(m => m.e === 'launch' && m.ids.includes(kidId) && !m.ids.includes(hid)));
@@ -100,7 +100,15 @@ test('a co-owner has the owner\'s mods, and passes survive a restart', async () 
   const P2 = PORT + 1, two = spawn('node', ['server/server.js'], { env: { ...process.env, PORT: P2, OWNER_KEY: 'CORRECTHORSE99', MODS_FILE: '/tmp/none/none.json' }, stdio: 'pipe' }); await new Promise(r => two.stdout.once('data', r));      // a fresh server that remembers nothing
   try {
     const login = async k => { const ws = new WebSocket(`ws://localhost:${P2}/ws`), log = []; ws.on('message', d => log.push(JSON.parse(d))); await new Promise(r => ws.on('open', r)); ws.send(JSON.stringify({ t: 'enter', how: 'create' })); await wait(80); ws.send(JSON.stringify({ t: 'staff', a: 'login', key: k })); await wait(120); ws.close(); return log.findLast(m => m.t === 'staff'); };
-    assert.equal((await login(key)).level, 2); for (const bad of ['C' + key.slice(1, 21) + (key[21] === 'A' ? 'B' : 'A'), 'C' + 'A'.repeat(21), 'M' + key.slice(1)]) for (let i = 0; i < 3; i++) assert.equal((await login(bad)).on, false); assert.equal((await login('CORRECTHORSE99')).level, 3, 'old passes never lock the owner out');
+    assert.equal((await login(key)).level, 2); for (const bad of ['C' + key.slice(1, 21) + (key[21] === 'A' ? 'B' : 'A'), 'C' + 'A'.repeat(21), 'M' + key.slice(1)]) for (let i = 0; i < 3; i++) assert.equal((await login(bad)).on, false); const own = await login('CORRECTHORSE99'); assert.equal(own.level, 3, 'old passes never lock the owner out'); assert.match(own.key, /^O.{21}$/); const again = await login(own.key); assert.equal(again.level, 3, 'the owner\'s game keeps a pass, not the key'); assert.equal(again.key, undefined);
   } finally { two.kill(); }
   boss.send({ t: 'staff', a: 'demote', id: hid }); await hen.until(() => hen.last('staff').on === false); hen.send({ t: 'staff', a: 'login', key }); await wait(120); assert.equal(hen.last('staff').on, false, 'a cancelled pass is dead'); assert.deepEqual(hen.last('roster').roomMods, []); [boss, hen, kid].forEach(o => o.ws.close());
+});
+
+test('a game that lost its connection comes back to its room, without leaving a ghost', async () => {
+  const pal = await client('10.0.2.1'); pal.send({ t: 'enter', how: 'quick', ver: '1.4', sid: 'pal-session-1' }); const { code } = await pal.until(() => pal.last('joined'));
+  const a = await client('10.0.2.2'); a.send({ t: 'enter', how: 'code', code, ver: '1.4', sid: 'a-session-01' }); await pal.until(() => pal.last('roster').list.filter(p => !p.bot).length === 2);
+  const b = await client('10.0.2.2'); b.send({ t: 'enter', how: 'code', code, pub: true, ver: '1.4', sid: 'a-session-01' }); await b.until(() => b.last('joined')); assert.equal(b.last('joined').code, code); await a.until(() => a.ws.readyState === 3); await wait(80); assert.equal(pal.last('roster').list.filter(p => !p.bot).length, 2, 'the old one is gone');
+  const c = await client('10.0.2.3'); c.send({ t: 'enter', how: 'code', code: 'LONGGONE', pub: true }); await c.until(() => c.last('joined')); assert.equal(c.last('joined').priv, false, 'an open room stays open'); await wait(100);
+  for (let i = 0; i < 9; i++) a.ws.readyState === 1 || b.send({ t: 'ping', c: i, f: 70 + i, hz: 72, ms: 40, e: 1, d: 'Quest 2; <x>' }); b.send({ t: 'oops', s: 'Test\u0007Problem' }); b.send({ t: 'ping', c: 9, f: 'x' }); await b.until(() => b.last('pong')?.c === 9); [pal, b, c].forEach(o => o.ws.close());
 });
