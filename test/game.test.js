@@ -138,3 +138,7 @@ test('the soundboard is for co-owners, and only plays sounds it knows', () => {
   const { r, log } = solo(3); const p = r.players.get(r.join({ look: {} })); r.tick(TICK); const n = () => log.filter(l => l[1].e === 'sound').length, hit = k => { r.handle(p.id, { t: 'staff', a: 'sound', k }); };
   hit('boing'); p.staff = 1; hit('boing'); assert.equal(n(), 0); p.staff = 2; hit('nope'); hit(null); assert.equal(n(), 0); hit('boing'); hit('boing'); assert.equal(n(), 1, 'not twice at once'); for (let i = 0; i < 12; i++) r.tick(TICK); hit('ghost'); assert.equal(n(), 2);
 });
+
+test('nothing breaks when somebody leaves while a monster waits for them at the door', () => {
+  const { r } = solo(9); const a = r.join({ look: {} }), b = r.join({ look: {} }), p = r.players.get(b); r.tick(TICK); const mo = r.monsters.find(m => !m.still); Object.assign(mo, { mode: 'chase', prey: b, lose: 3, wait: 4, x: M.cellX(12), z: M.cellZ(6) }); p.x = M.cellX(12); r.leave(b); for (let i = 0; i < 100; i++) r.tick(TICK); assert.equal(mo.wait, undefined); assert.ok(r.players.has(a));
+});

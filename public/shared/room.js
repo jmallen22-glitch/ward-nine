@@ -498,7 +498,7 @@ export class Room {
       const q = this.players.get(mo.prey);
       if (mo.lose > 4 && q && this.catchable(q)) mo.goal = { x: q.x, z: q.z };   // a moment of instinct
       if (q && M.isSafe(q.x, q.z, q.y) && mo.wait === undefined) mo.wait = 2 + this.rand() * 3;     // it lingers by the door for a moment
-      if (mo.wait !== undefined && (mo.wait -= dt) > 0) { mo.yaw = Math.atan2(mo.x - q.x, mo.z - q.z); return; }
+      if (q && mo.wait !== undefined && (mo.wait -= dt) > 0) { mo.yaw = Math.atan2(mo.x - q.x, mo.z - q.z); return; }
       if (mo.lose <= 0 || mo.wait !== undefined || !q || !this.catchable(q)) { mo.mode = 'hunt'; mo.wait = undefined; const far = M.ARENAS[this.arena].patrol.map(([i, j]) => ({ x: M.cellX(i), z: M.cellZ(j) })).filter(s => flat(s, mo) > 14); mo.goal = this.pick(far); }
     }
     if (this.stuck(mo, mo.cdGrab > 0 || mo.wait !== undefined ? 0 : dt)) { mo.goal = mo.path = null; mo.mode = 'hunt'; }
