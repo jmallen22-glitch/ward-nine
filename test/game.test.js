@@ -142,3 +142,12 @@ test('the soundboard is for co-owners, and only plays sounds it knows', () => {
 test('nothing breaks when somebody leaves while a monster waits for them at the door', () => {
   const { r } = solo(9); const a = r.join({ look: {} }), b = r.join({ look: {} }), p = r.players.get(b); r.tick(TICK); const mo = r.monsters.find(m => !m.still); Object.assign(mo, { mode: 'chase', prey: b, lose: 3, wait: 4, x: M.cellX(12), z: M.cellZ(6) }); p.x = M.cellX(12); r.leave(b); for (let i = 0; i < 100; i++) r.tick(TICK); assert.equal(mo.wait, undefined); assert.ok(r.players.has(a));
 });
+
+test('the owner can bring a co-owner and make them the monster, but not the other way round', () => {
+  const log = [], r = new Room({ code: 'T', bots: false, send: (id, m) => log.push([id, m]) }), a = r.players.get(r.join({ name: 'Ann' })), b = r.players.get(r.join({ name: 'Bob' })); a.staff = 3; b.staff = 2; r.tick(TICK);
+  Object.assign(a, { x: M.EXCHANGE.x, z: M.EXCHANGE.z }); r.handle(a.id, { t: 'staff', a: 'bring', id: b.id }); assert.equal(b.x, a.x);
+  Object.assign(b, { x: 1, z: 1 }); r.handle(b.id, { t: 'staff', a: 'bring', id: a.id }); assert.notEqual(a.x, 1); assert.ok(log.some(([id, m]) => id === b.id && /above them/.test(m.s)));
+  r.handle(b.id, { t: 'staff', a: 'kick', id: a.id }); assert.ok(r.players.has(a.id));
+  r.handle(a.id, { t: 'staff', a: 'start', id: b.id }); assert.equal(b.role, 'monster'); assert.equal(a.role, 'miner');
+  const who = new Set(); for (let i = 0; i < 60; i++) { const q = new Room({ code: 'T', bots: false, send() {} }); const x = [q.join({}), q.join({})].map(i => q.players.get(i)); x.forEach(p => { p.staff = 2; }); q.handle(x[0].id, { t: 'staff', a: 'start' }); who.add(x.findIndex(p => p.role === 'monster')); } assert.equal(who.size, 2, 'either of two staff can be picked');
+});

@@ -1,3 +1,4 @@
+import net from 'node:net';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -19,6 +20,10 @@ test('files are served and nothing outside public/ is', async () => {
   const s = p => fetch(`http://localhost:${PORT}${p}`).then(r => r.status);
   assert.equal(await s('/healthz'), 200); assert.equal(await s('/'), 200); assert.equal(await s('/download'), 404, 'nothing to download yet'); assert.equal((await fetch(`http://localhost:${PORT}/site.json`).then(r => r.json())).download, false); assert.equal(await s('/privacy.html'), 200);
   assert.equal(await s('/..%2fserver%2fserver.js'), 404); assert.equal(await s('/%2e%2e/package.json'), 404);
+});
+test('nonsense addresses do not stop the server', async () => {
+  const raw = (path, more = '') => new Promise(r => { const c = net.connect(PORT, '127.0.0.1', () => c.write(`GET ${path} HTTP/1.1\r\nHost: a\r\n${more}\r\n`)); c.on('data', d => { r(+String(d).split(' ')[1]); c.destroy(); }); c.on('error', () => r(0)); });
+  assert.equal(await raw('//'), 400); assert.equal(await raw('//', 'Connection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n'), 403); assert.equal((await fetch(`http://localhost:${PORT}/healthz`)).status, 200);
 });
 test('twenty players share a private room, see each other move, and play a round', async () => {
   const host = await client(); host.send({ t: 'enter', how: 'create' });

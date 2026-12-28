@@ -5,6 +5,7 @@ import { dirname, extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { createReadStream, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { pipeline } from 'node:stream';
 import { WebSocketServer } from 'ws';
 import { Room, RULES, TICK } from '../public/shared/room.js';
 import { cleanCode } from '../public/shared/catalog.js';
@@ -27,7 +28,7 @@ async function download(req, res) {
   const m = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || ''), from = m ? +m[1] : 0, to = m && m[2] ? Math.min(+m[2], size - 1) : size - 1;       // so a dropped download can carry on
   if (from > to) { res.writeHead(416, { 'content-range': `bytes */${size}` }); return res.end(); }
   res.writeHead(m ? 206 : 200, { 'content-type': 'application/vnd.android.package-archive', 'content-disposition': 'attachment; filename="WardNine.apk"', 'content-length': to - from + 1, 'accept-ranges': 'bytes', 'cache-control': 'no-cache', ...(m && { 'content-range': `bytes ${from}-${to}/${size}` }) });
-  if (req.method === 'HEAD') return res.end(); createReadStream(APK, { start: from, end: to }).on('error', () => res.destroy()).pipe(res).on('close', () => {});
+  if (req.method === 'HEAD') return res.end(); pipeline(createReadStream(APK, { start: from, end: to }), res, () => {});      // closes the file too when somebody stops halfway
 }
 
 const rooms = new Map();            // code -> { room, clients: Map(playerId -> ws), empty: seconds }
@@ -104,7 +105,7 @@ function leave(ws) {
   e.clients.delete(ws.pid); e.room.leave(ws.pid); ws.entry = null;
 }
 function enter(ws, m) {
-  leave(ws); ws.ver = /^\d+\.\d+$/.test(m.ver) ? m.ver : ''; ws.sid = typeof m.sid === 'string' && m.sid.length > 7 ? m.sid.slice(0, 40) : '';
+  leave(ws); ws.ver = typeof m.ver === 'string' && /^\d+\.\d+$/.test(m.ver) ? m.ver : ''; ws.sid = typeof m.sid === 'string' && m.sid.length > 7 ? m.sid.slice(0, 40) : '';
   if (ws.sid) for (const o of wss.clients) if (o !== ws && o.sid === ws.sid) { leave(o); o.terminate(); }      // the same game coming back after its connection broke
   if (rooms.size > 500) return err(ws, 'The server is full. Try again soon');
   let e;
@@ -145,8 +146,10 @@ function staffLogin(ws, key) {
   push(ws, JSON.stringify({ t: 'staff', on: true, name: ws.staff, level: hit.level, key: hit.level === 3 && !hit.pass ? newPass(3) : undefined })); console.warn('staff', JSON.stringify({ at: new Date().toISOString(), staff: ws.staff, action: 'login', level: hit.level }));
 }
 
+/** The address that was asked for, or null. Robots ask for all sorts of nonsense, such as "//", and it must never stop the server. */
+const address = req => { try { return new URL(req.url, 'http://x'); } catch { return null; } };
 const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url, 'http://x');
+  const url = address(req); if (!url) { res.writeHead(400); return res.end(); }
   if (url.pathname === '/healthz' || url.pathname === '/status') {
     res.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': '*', 'cache-control': 'no-store' });
     return res.end(JSON.stringify({ ok: true, players: wss.clients.size, rooms: rooms.size }));
@@ -170,8 +173,9 @@ const server = http.createServer(async (req, res) => {
 const wss = new WebSocketServer({ noServer: true, maxPayload: 4096 });
 server.on('upgrade', (req, sock, head) => {
   const ip = (process.env.TRUST_PROXY && req.headers['x-forwarded-for']?.split(',')[0].trim()) || req.socket.remoteAddress;
-  const bad = new URL(req.url, 'http://x').pathname !== '/ws' || (ORIGINS.length && !ORIGINS.includes(req.headers.origin))
+  const bad = address(req)?.pathname !== '/ws' || (ORIGINS.length && !ORIGINS.includes(req.headers.origin))
     || wss.clients.size >= MAX_CLIENTS || (perIp.get(ip) || 0) >= MAX_PER_IP || isBanned(ip);
+  sock.on('error', () => {});
   if (bad) { sock.write('HTTP/1.1 403 Forbidden\r\n\r\n'); return sock.destroy(); }
   wss.handleUpgrade(req, sock, head, ws => { ws.ip = ip; wss.emit('connection', ws); });
 });
@@ -235,4 +239,6 @@ const beat = setInterval(() => { for (const [ip, b] of banned) if (b.until < Dat
 
 server.listen(PORT, () => console.log(`Ward Nine is running on http://localhost:${server.address().port}`));
 function stop() { clearInterval(loop); clearInterval(beat); for (const ws of wss.clients) ws.close(1012, 'Server restarting'); server.close(() => process.exit(0)); setTimeout(() => process.exit(0), 3000).unref(); }
+// One mistake must not throw everybody out. It is written down, and the game goes on
+process.on('uncaughtException', e => { console.error('server problem', e); if (!server.listening) process.exit(1); }); process.on('unhandledRejection', e => console.error('server problem', e));
 process.on('SIGTERM', stop); process.on('SIGINT', stop);

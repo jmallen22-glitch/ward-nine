@@ -128,9 +128,10 @@ export class Room {
     if (a === 'hide') { p.hidden = !!m.on; return this.roster(); }
     if (a === 'jump' && Object.hasOwn(M.STAFF_SPOTS, m.map)) return this.spawnAt(p, M.STAFF_SPOTS[m.map]);
     if (a === 'goto' && q) return this.spawnAt(p, { x: q.x, y: q.y, z: q.z });
-    if (a === 'bring' && q && !q.staff && M.roomAt(p.x, p.z).startsWith('Staff')) return this.send(p.id, { t: 'ev', e: 'say', s: 'Step out of the staff room first. Players cannot go in' });
-    if (a === 'bring' && q && !q.staff) return this.spawnAt(q, { x: p.x, y: p.y, z: p.z });
-    if (a === 'start' && this.phase === 'roam') { this.arena = Object.hasOwn(M.ARENAS, m.map) ? m.map : 'base'; this.mode = MODES.includes(m.mode) ? m.mode : 'classic'; return this.start(q && !q.bot && !q.staff ? q : this.pick(this.humans.filter(h => !h.staff)) || p); }
+    if (a === 'bring' && q && q !== p && !q.staff && M.roomAt(p.x, p.z).startsWith('Staff')) return this.send(p.id, { t: 'ev', e: 'say', s: 'Step out of the staff room first. Players cannot go in' });
+    if (a === 'bring' && q && q !== p && (!q.staff || p.staff > q.staff)) return q.lobby || q.st !== 'up' ? this.send(p.id, { t: 'ev', e: 'say', s: `${q.name} cannot be moved right now` }) : this.spawnAt(q, { x: p.x, y: p.y, z: p.z });
+    if (['bring', 'kick', 'ban', 'mute'].includes(a) && q && q !== p && q.staff && p.staff <= q.staff) return this.send(p.id, { t: 'ev', e: 'say', s: `${q.name} is staff too. Only somebody above them can do that` });
+    if (a === 'start' && this.phase === 'roam') { this.arena = Object.hasOwn(M.ARENAS, m.map) ? m.map : 'base'; this.mode = MODES.includes(m.mode) ? m.mode : 'classic'; return this.start(q && !q.bot && !q.hidden ? q : this.pick(this.humans.filter(h => !h.hidden)) || p); }      // staff play too, so they can be picked
     if (a === 'stop' && this.phase === 'hunt') return this.finish('miners');
     if (a === 'siren') return this.ev({ e: 'siren', by: p.name });
     if (a === 'freeze') { this.frozen = !this.roomMods.has('freeze'); if (!this.frozen) for (const h of this.humans) h.roomOn = (h.roomOn || []).filter(x => x !== 'freeze'); this.mixMods(); return this.roster(); }
@@ -293,7 +294,7 @@ export class Room {
     const hs = this.humans.filter(p => !p.hidden); if (!mo || !hs.includes(mo)) mo = this.pick(hs); if (!mo) return;
     if (this.bots || hs.length < 2) for (let i = hs.length - 1; i < 4; i++) this.make({ name: makeName(this.rand), look: randomLook(this.rand), bot: true });
     // One monster for up to eight people, two for up to fifteen, then three. Whoever asked goes first
-    const pack = new Set([mo]), rest = hs.filter(p => p !== mo && !p.staff).sort(() => this.rand() - 0.5).sort((a, b) => b.want - a.want); const many = Math.max(hs.length > 15 ? 3 : hs.length > 8 ? 2 : 1, this.mode === 'duo' ? 2 : 1); while (pack.size < many && rest.length > (hs.length < 4 ? rest.length : 0)) pack.add(rest.shift());
+    const pack = new Set([mo]), rest = hs.filter(p => p !== mo).sort(() => this.rand() - 0.5).sort((a, b) => b.want - a.want); const many = Math.max(hs.length > 15 ? 3 : hs.length > 8 ? 2 : 1, this.mode === 'duo' ? 2 : 1); while (pack.size < many && rest.length > (hs.length < 4 ? rest.length : 0)) pack.add(rest.shift());
     while (pack.size < many) { const k = this.pick(MONSTERS.filter(k => k.id !== 'patient')), b = this.make({ name: k.name, look: randomLook(this.rand), bot: true }); b.kind = k.id; pack.add(b); }      // too few people: the second monster hunts by itself
     let n = Math.floor(this.rand() * A.start.length);
     for (const p of this.players.values()) {
