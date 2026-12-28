@@ -76,11 +76,31 @@ test('only the right key makes staff, and the ban hammer bans', async () => {
   pal.send({ t: 'staff', a: 'ban', id }); await wait(150); assert.equal(bad.ws.readyState, 1, 'players cannot ban');
   pal.send({ t: 'staff', a: 'login', key: 'WRONGWRONGWRONG' }); await pal.until(() => /not right/.test(pal.last('err')?.msg)); pal.send({ t: 'staff', a: 'kick', id }); await wait(100); assert.equal(bad.ws.readyState, 1);
   boss.send({ t: 'staff', a: 'login', key: 'correcthorse99' }); await boss.until(() => boss.last('staff')?.on); await boss.until(() => boss.last('roster').list.some(p => p.staff));
-  const pid = pal.last('joined').id; boss.send({ t: 'staff', a: 'promote', id: pid }); const st = await pal.until(() => pal.last('staff')); assert.equal(st.on, true); assert.equal(st.key.length, 20); pal.send({ t: 'staff', a: 'promote', id }); await wait(100); assert.ok(!bad.last('staff'), 'moderators cannot make moderators');
+  const pid = pal.last('joined').id; boss.send({ t: 'staff', a: 'promote', id: pid }); const st = await pal.until(() => pal.last('staff')?.on && pal.last('staff')); assert.equal(st.level, 1); assert.equal(st.key.length, 22); pal.send({ t: 'staff', a: 'promote', id }); await wait(100); assert.ok(!bad.last('staff'), 'moderators cannot make moderators');
   const again = await client('10.0.0.5'); again.send({ t: 'enter', how: 'code', code: 'STAFFED' }); await again.until(() => again.last('joined')); again.send({ t: 'staff', a: 'login', key: st.key }); await again.until(() => again.last('staff')?.on);
   boss.send({ t: 'staff', a: 'demote', id: pid }); await pal.until(() => pal.last('staff').on === false); await again.until(() => again.last('staff').on === false); again.ws.close(); pal.send({ t: 'staff', a: 'kick', id }); await wait(100); assert.equal(bad.ws.readyState, 1, 'a demoted moderator has no powers');
   boss.send({ t: 'staff', a: 'bring', id }); boss.send({ t: 'staff', a: 'ban', id, mins: 60 }); await pal.until(() => pal.log.some(m => m.e === 'banned')); await bad.until(() => bad.ws.readyState === 3); assert.match(bad.last('err').msg, /banned by staff for 60 minutes/);
   await assert.rejects(client('10.0.0.3'), undefined, 'a banned address cannot come back');
   pal.send({ t: 'staff', a: 'bans' }); boss.send({ t: 'staff', a: 'bans' }); await boss.until(() => boss.last('bans')); const b = boss.last('bans').list[0]; assert.ok(b.mins > 58 && !JSON.stringify(b).includes('10.0.0')); assert.equal(pal.last('bans'), undefined, 'only the owner sees the list');
   boss.send({ t: 'staff', a: 'unban', k: b.k }); await boss.until(() => !boss.last('bans').list.some(x => x.k === b.k)); const back = await client('10.0.0.3'); back.ws.close(); [boss, pal].forEach(o => o.ws.close());
+});
+
+test('a co-owner has the owner\'s mods, and passes survive a restart', async () => {
+  const [boss, hen, kid] = await Promise.all([client('10.0.1.1'), client('10.0.1.2'), client('10.0.1.3')]); for (const o of [boss, hen, kid]) o.send({ t: 'enter', how: 'code', code: 'COOWN' }); await boss.until(() => boss.last('roster')?.list.filter(p => !p.bot).length === 3);
+  const hid = hen.last('joined').id, kidId = kid.last('joined').id, bossId = boss.last('joined').id, of = (c, id) => c.last('roster').list.find(p => p.id === id);
+  boss.send({ t: 'staff', a: 'login', key: 'CORRECTHORSE99' }); await boss.until(() => boss.last('staff')?.level === 3);
+  boss.send({ t: 'staff', a: 'promote', id: hid }); await hen.until(() => hen.last('staff')?.level === 1); hen.send({ t: 'mods', on: ['gold', 'fly', 'moon'] }); await hen.until(() => of(hen, hid).mods.includes('fly')); assert.deepEqual(of(hen, hid).mods, ['fly'], 'moderators do not get owner mods'); assert.deepEqual(hen.last('roster').roomMods, []);
+  boss.send({ t: 'staff', a: 'coown', id: hid }); await hen.until(() => hen.last('staff')?.level === 2); const key = hen.last('staff').key; await hen.until(() => of(hen, hid).rank === 2); assert.equal(of(hen, bossId).rank, 3);
+  hen.send({ t: 'mods', on: ['gold', 'moon'] }); await hen.until(() => of(hen, hid).mods.includes('gold') && hen.last('roster').roomMods.includes('moon'));
+  boss.send({ t: 'mods', on: ['blackout'] }); await boss.until(() => boss.last('roster').roomMods.length === 2); boss.send({ t: 'mods', on: [] }); await boss.until(() => boss.last('roster').roomMods.length === 1);
+  kid.send({ t: 'mods', on: ['gold', 'moon'] }); kid.send({ t: 'staff', a: 'launch', all: true }); await wait(120); assert.deepEqual(of(kid, kidId).mods, []); assert.ok(!kid.log.some(m => m.e === 'launch'));
+  hen.send({ t: 'staff', a: 'launch', all: true }); await kid.until(() => kid.log.some(m => m.e === 'launch' && m.ids.includes(kidId) && !m.ids.includes(hid)));
+  hen.send({ t: 'staff', a: 'kick', id: bossId }); hen.send({ t: 'staff', a: 'demote', id: bossId }); hen.send({ t: 'staff', a: 'coown', id: kidId }); await wait(150); assert.equal(boss.ws.readyState, 1); assert.ok(!kid.last('staff'), 'only the owner makes co-owners');
+  boss.send({ t: 'staff', a: 'mute', id: kidId });
+  const P2 = PORT + 1, two = spawn('node', ['server/server.js'], { env: { ...process.env, PORT: P2, OWNER_KEY: 'CORRECTHORSE99', MODS_FILE: '/tmp/none/none.json' }, stdio: 'pipe' }); await new Promise(r => two.stdout.once('data', r));      // a fresh server that remembers nothing
+  try {
+    const login = async k => { const ws = new WebSocket(`ws://localhost:${P2}/ws`), log = []; ws.on('message', d => log.push(JSON.parse(d))); await new Promise(r => ws.on('open', r)); ws.send(JSON.stringify({ t: 'enter', how: 'create' })); await wait(80); ws.send(JSON.stringify({ t: 'staff', a: 'login', key: k })); await wait(120); ws.close(); return log.findLast(m => m.t === 'staff'); };
+    assert.equal((await login(key)).level, 2); for (const bad of ['C' + key.slice(1, 21) + (key[21] === 'A' ? 'B' : 'A'), 'C' + 'A'.repeat(21), 'M' + key.slice(1)]) for (let i = 0; i < 3; i++) assert.equal((await login(bad)).on, false); assert.equal((await login('CORRECTHORSE99')).level, 3, 'old passes never lock the owner out');
+  } finally { two.kill(); }
+  boss.send({ t: 'staff', a: 'demote', id: hid }); await hen.until(() => hen.last('staff').on === false); hen.send({ t: 'staff', a: 'login', key }); await wait(120); assert.equal(hen.last('staff').on, false, 'a cancelled pass is dead'); assert.deepEqual(hen.last('roster').roomMods, []); [boss, hen, kid].forEach(o => o.ws.close());
 });

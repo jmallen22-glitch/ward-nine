@@ -87,6 +87,23 @@ export const MODS = [
   { id: 'god', pack: 'max', name: 'Untouchable', tip: 'Cannot be caught' },
   { id: 'freeze', pack: 'max', name: 'Freeze monsters', tip: 'Host only', host: true },
   { id: 'disco', pack: 'max', name: 'Disco base', tip: 'Host only', host: true },
+  // Only the owner and co-owners have these. The second half changes everybody in the room
+  { id: 'superspeed', pack: 'owner', name: 'Super speed', tip: 'Much faster than Speed', owner: true },
+  { id: 'superjump', pack: 'owner', name: 'Super jump', tip: 'Every push throws you up', owner: true },
+  { id: 'colossal', pack: 'owner', name: 'Colossal', tip: 'Bigger than Giant', owner: true },
+  { id: 'mini', pack: 'owner', name: 'Mini', tip: 'Smaller than Tiny', owner: true },
+  { id: 'gold', pack: 'owner', name: 'Golden fur', tip: 'Everyone sees you shine', owner: true },
+  { id: 'headspin', pack: 'owner', name: 'Spinning head', tip: 'Round and round', owner: true },
+  { id: 'halo', pack: 'owner', name: 'Glowing', tip: 'A light all around you', owner: true },
+  { id: 'loud', pack: 'owner', name: 'Loud voice', tip: 'The whole room hears you', owner: true },
+  { id: 'moon', pack: 'room', name: 'Moon gravity', tip: 'Everybody floats', host: true, owner: true },
+  { id: 'tinyall', pack: 'room', name: 'Everyone tiny', tip: 'Half size', host: true, owner: true },
+  { id: 'giantall', pack: 'room', name: 'Everyone giant', tip: 'Mind your head', host: true, owner: true },
+  { id: 'headsall', pack: 'room', name: 'Big heads', tip: 'On everybody', host: true, owner: true },
+  { id: 'fastall', pack: 'room', name: 'Everyone fast', tip: 'Speed for all', host: true, owner: true },
+  { id: 'rainbowall', pack: 'room', name: 'Rainbow party', tip: 'Everybody cycles colours', host: true, owner: true },
+  { id: 'blackout', pack: 'room', name: 'Lights out', tip: 'Only torches work', host: true, owner: true },
+  { id: 'safeall', pack: 'room', name: 'Nobody dies', tip: 'Monsters cannot catch anyone', host: true, owner: true },
 ];
 export const MOD_IDS = new Set(MODS.map(m => m.id));
 
@@ -117,6 +134,9 @@ export const MONSTERS = [
   { id: 'warden', name: 'The Warden', level: 8, line: 'Very long reach. Can charge', speed: 0.94, reach: 1.35, shriek: 16, power: { id: 'charge', name: 'Charge', tip: 'Double speed for 3 seconds', every: 16, lasts: 3 } },
   { id: 'choir', name: 'The Choir', level: 12, line: 'Shrieks twice as often. Can wail', speed: 0.98, reach: 1.05, shriek: 7, power: { id: 'wail', name: 'Wail', tip: 'Slows everybody near you for 4 seconds', every: 20, lasts: 1 } },
   { id: 'stag', name: 'The Stag', level: 16, line: 'The fastest thing in the base. Can stomp', speed: 1.18, reach: 1.15, shriek: 18, power: { id: 'stomp', name: 'Stomp', tip: 'Freezes everybody close to you for a moment', every: 20, lasts: 0.6 } },
+  { id: 'surgeon', name: 'The Surgeon', level: 20, line: 'Blades for fingers. Can put your light out', speed: 1.04, reach: 1.25, shriek: 15, power: { id: 'dark', name: 'Lights out', tip: 'Every torch near you dies for 6 seconds', every: 20, lasts: 1 } },
+  { id: 'matron', name: 'The Matron', level: 25, line: 'You go when she calls', speed: 1.06, reach: 1.1, shriek: 12, power: { id: 'call', name: 'Come here', tip: 'Drags the closest person you can see towards you', every: 18, lasts: 0.6 } },
+  { id: 'shard', name: 'The Shard', level: 30, line: 'Comes up through the floor', speed: 0.92, reach: 1.3, shriek: 18, power: { id: 'burrow', name: 'Burrow', tip: 'Dig down, and come up close to somebody', every: 24, lasts: 0.8 } },
 ];
 /** Ways to play Be the Monster. */
 export const MODES = ['classic', 'shift', 'duo'];

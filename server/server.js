@@ -3,7 +3,7 @@ import http from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { dirname, extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createHash, randomInt, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { createReadStream, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { WebSocketServer } from 'ws';
 import { Room, RULES, TICK } from '../public/shared/room.js';
@@ -35,16 +35,22 @@ let banNo = 0; const isBanned = ip => (banned.get(ip)?.until || 0) > Date.now(),
 const BAN_MS = (+process.env.BAN_MINUTES || 60) * 60000;
 // Who runs the place. OWNER_KEY is yours: with it you can make anyone in your room a moderator, or take it away again.
 // Keys live only on the server and are checked here, so nothing in the game can make someone staff. STAFF_KEYS="mia:secret,sam:secret" adds staff by hand.
+const letters = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const hash = s => createHash('sha256').update(String(s).toUpperCase()).digest(), goodKey = k => /^[A-Z0-9]{12,24}$/i.test(k || '');
 const STAFF = (process.env.STAFF_KEYS || '').split(',').map(s => s.trim()).filter(Boolean).map(s => { const i = s.indexOf(':'); return { name: s.slice(0, i), key: s.slice(i + 1), level: 1 }; });
-if (process.env.OWNER_KEY) STAFF.unshift({ name: process.env.OWNER_NAME || 'Owner', key: process.env.OWNER_KEY.trim(), level: 2 });
+if (process.env.OWNER_KEY) STAFF.unshift({ name: process.env.OWNER_NAME || 'Owner', key: process.env.OWNER_KEY.trim(), level: 3 });
 for (const k of STAFF) { k.bad = !k.name || !goodKey(k.key); if (k.bad) console.warn('A staff key was ignored. Keys need 12 to 24 letters and numbers'); k.h = hash(k.key); delete k.key; }
 const KEYS = STAFF.filter(k => !k.bad), MODS_FILE = process.env.MODS_FILE || fileURLToPath(new URL('../data/moderators.json', import.meta.url));
-let mods = []; try { mods = JSON.parse(readFileSync(MODS_FILE, 'utf8')).map(m => ({ ...m, h: Buffer.from(m.h, 'hex'), level: 1 })); } catch { /* nobody promoted yet */ }
-function saveMods() { try { mkdirSync(dirname(MODS_FILE), { recursive: true }); writeFileSync(MODS_FILE, JSON.stringify(mods.map(({ name, h, at }) => ({ name, h: h.toString('hex'), at })), null, 1)); } catch (e) { console.warn('Could not save the moderator list', e.message); } }
+// Moderators (M, level 1) and co-owners (C, level 2) get a pass that their game keeps. It is signed with OWNER_KEY, so it still works after the server restarts
+// and forgets everything, and nobody can make one up. Changing OWNER_KEY cancels every pass. Without an OWNER_KEY, passes last until the restart.
+const SIGN = goodKey(process.env.OWNER_KEY?.trim()) ? process.env.OWNER_KEY.trim().toUpperCase() : randomBytes(32), PASS = /^[MC][A-HJKMNP-Z2-9]{21}$/;
+const sign = s => { const d = createHmac('sha256', SIGN).update('ward-nine-pass:' + s).digest(); let o = ''; for (let i = 0; i < 14; i++) o += letters[d[i] % letters.length]; return o; };
+const newPass = level => { const s = (level === 2 ? 'C' : 'M') + Array.from({ length: 7 }, () => letters[randomInt(letters.length)]).join(''); return s + sign(s); };
+const checkPass = k => { if (!PASS.test(k)) return null; const s = k.slice(0, 8); return !gone.has(s) && timingSafeEqual(Buffer.from(sign(s)), Buffer.from(k.slice(8))) ? { pass: s, level: s[0] === 'C' ? 2 : 1 } : null; };
+let gone = new Set(); try { const l = JSON.parse(readFileSync(MODS_FILE, 'utf8')); if (Array.isArray(l.gone)) gone = new Set(l.gone); } catch { /* no pass has been taken back yet */ }
+function saveGone() { try { mkdirSync(dirname(MODS_FILE), { recursive: true }); writeFileSync(MODS_FILE, JSON.stringify({ gone: [...gone] })); } catch (e) { console.warn('Could not save the list of cancelled passes', e.message); } }
 const tries = new Map();            // address -> [failed staff logins, time they are forgotten]
 const VOICE_RANGE = 26;             // metres
-const letters = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
 function openRoom(o, wanted) {
   let code = wanted; while (!code || rooms.has(code)) code = Array.from({ length: 5 }, () => letters[Math.floor(Math.random() * letters.length)]).join('');
@@ -63,19 +69,22 @@ function openRoom(o, wanted) {
   };
   // The owner can see who is banned, in every room, and let anyone back in. Addresses are never sent
   e.room.onBans = (by, a, k) => {
-    const me = e.clients.get(by.id); if (!me || me.level !== 2) return;
+    const me = e.clients.get(by.id); if (!me || !(me.level >= 2)) return;
     if (a === 'unban') for (const [ip, b] of banned) if (b.k === k) { banned.delete(ip); console.warn('staff', JSON.stringify({ at: new Date().toISOString(), staff: me.staff, action: 'unban', player: b.name })); push(me, JSON.stringify({ t: 'ev', e: 'say', s: `${b.name} can play again` })); }
     push(me, JSON.stringify({ t: 'bans', list: [...banned.values()].filter(b => b.until > Date.now()).slice(-60).reverse().map(b => ({ k: b.k, name: b.name, by: b.by, mins: Math.ceil((b.until - Date.now()) / 60000) })) }));
   };
   // The ban hammer and the staff menu
   e.room.onModerate = (by, p, what, mins) => {
     const ws = e.clients.get(p.id), who = e.clients.get(by.id)?.staff; if (!ws || !who) return; const tell = s => push(e.clients.get(by.id), JSON.stringify({ t: 'ev', e: 'say', s }));
-    if (what === 'promote') {
-      if (p.staff) return tell(`${p.name} is already staff`); const key = Array.from({ length: 20 }, () => letters[randomInt(letters.length)]).join(''), m = { name: p.name, h: hash(key), at: new Date().toISOString(), level: 1 };
-      mods.push(m); saveMods(); ws.staff = m.name; ws.mod = m; p.staff = 1; push(ws, JSON.stringify({ t: 'staff', on: true, name: m.name, level: 1, key })); e.room.roster(); console.warn('staff', JSON.stringify({ at: m.at, staff: who, action: 'promote', player: p.name })); return tell(`${p.name} is now a moderator`);
+    const note = action => console.warn('staff', JSON.stringify({ at: new Date().toISOString(), staff: who, action, player: p.name }));
+    if (what === 'promote' || what === 'coown') {
+      const level = what === 'coown' ? 2 : 1; if (p.staff >= level) return tell(`${p.name} is already ${p.staff > 1 ? 'a co-owner' : 'a moderator'}`);
+      const key = newPass(level); if (ws.pass) { gone.add(ws.pass); saveGone(); } ws.staff = p.name; ws.pass = key.slice(0, 8); ws.level = p.staff = level;
+      push(ws, JSON.stringify({ t: 'staff', on: true, name: p.name, level, key })); e.room.mixMods(); e.room.roster(); note(what); return tell(`${p.name} is now ${level > 1 ? 'a co-owner' : 'a moderator'}`);
     }
     if (what === 'demote') {
-      if (!ws.mod) return tell(`${p.name} was not made a moderator in the game`); mods = mods.filter(m => m !== ws.mod); saveMods(); for (const w of wss.clients) if (w.mod === ws.mod && w !== ws) dropStaff(w); dropStaff(ws); console.warn('staff', JSON.stringify({ at: new Date().toISOString(), staff: who, action: 'demote', player: p.name })); return tell(`${p.name} is no longer a moderator`);
+      const pass = ws.pass; if (!pass) return tell(`${p.name} was not made staff in the game`); gone.add(pass); saveGone();
+      for (const w of wss.clients) if (w.pass === pass) dropStaff(w); note(what); return tell(`${p.name} is no longer staff`);
     } const m = Math.max(5, Math.min(60 * 24 * 30, +mins || 60));
     console.warn('staff', JSON.stringify({ at: new Date().toISOString(), room: code, staff: who, action: what, player: p.name, minutes: what === 'ban' ? m : undefined }));
     if (what === 'mute') { ws.gag = !ws.gag; return push(e.clients.get(by.id), JSON.stringify({ t: 'ev', e: 'say', s: `${p.name} is ${ws.gag ? 'muted for everyone' : 'no longer muted'}` })); }
@@ -118,12 +127,17 @@ function enter(ws, m) {
   e.room.roster();
 }
 
-function dropStaff(ws) { ws.staff = ws.mod = null; ws.level = 0; const p = ws.entry?.room.players.get(ws.pid); if (p) { p.staff = 0; p.hidden = false; p.mods.clear(); ws.entry.room.roster(); } push(ws, JSON.stringify({ t: 'staff', on: false })); }
+function dropStaff(ws) { ws.staff = ws.pass = null; ws.level = 0; const p = ws.entry?.room.players.get(ws.pid); if (p) { p.staff = 0; p.hidden = false; p.mods.clear(); p.roomOn = []; ws.entry.room.mixMods(); ws.entry.room.roster(); } push(ws, JSON.stringify({ t: 'staff', on: false })); }
 function staffLogin(ws, key) {
   const t = tries.get(ws.ip); if (t && t[1] < Date.now()) tries.delete(ws.ip); if ((tries.get(ws.ip)?.[0] || 0) >= 5) return err(ws, 'Too many tries. Wait ten minutes');
-  const h = hash(String(key || '').slice(0, 64)), hit = [...KEYS, ...mods].find(k => timingSafeEqual(k.h, h));
-  if (!hit) { tries.set(ws.ip, [(tries.get(ws.ip)?.[0] || 0) + 1, Date.now() + 600000]); return err(ws, 'That staff key is not right'); }
-  ws.staff = hit.name; ws.level = hit.level; ws.mod = mods.includes(hit) ? hit : null; const p = ws.entry?.room.players.get(ws.pid); if (p) { p.staff = hit.level; ws.entry.room.roster(); } push(ws, JSON.stringify({ t: 'staff', on: true, name: hit.name, level: hit.level })); console.warn('staff', JSON.stringify({ at: new Date().toISOString(), staff: hit.name, action: 'login' }));
+  const k = String(key || '').slice(0, 64).toUpperCase(), h = hash(k), hit = checkPass(k) || KEYS.find(k => timingSafeEqual(k.h, h)), p = ws.entry?.room.players.get(ws.pid);
+  if (!hit) {
+    // an old or cancelled pass is not a guess, so it does not count towards the limit that a whole house shares. Either way the game is told to forget it
+    if (!PASS.test(k) && k.length !== 20) tries.set(ws.ip, [(tries.get(ws.ip)?.[0] || 0) + 1, Date.now() + 600000]); push(ws, JSON.stringify({ t: 'staff', on: false }));
+    return PASS.test(k) ? undefined : err(ws, 'That staff key is not right');
+  }
+  ws.staff = hit.name || p?.name || 'Staff'; ws.level = hit.level; ws.pass = hit.pass || null; if (p) { p.staff = hit.level; ws.entry.room.roster(); }
+  push(ws, JSON.stringify({ t: 'staff', on: true, name: ws.staff, level: hit.level })); console.warn('staff', JSON.stringify({ at: new Date().toISOString(), staff: ws.staff, action: 'login', level: hit.level }));
 }
 
 const server = http.createServer(async (req, res) => {
@@ -189,7 +203,7 @@ function voice(ws, data) {
   for (const [id, to] of e.clients) {
     if (id === ws.pid || to.muted.has(ws.pid) || to.readyState !== 1 || to.bufferedAmount > 64 * 1024) continue;
     const p = e.room.players.get(id);
-    if (p && Math.hypot(p.x - me.x, p.z - me.z) < VOICE_RANGE) to.send(out, { binary: true });
+    if (p && (me.mods.has('loud') || Math.hypot(p.x - me.x, p.z - me.z) < VOICE_RANGE)) to.send(out, { binary: true });
   }
 }
 
