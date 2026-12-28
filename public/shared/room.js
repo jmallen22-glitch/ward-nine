@@ -167,7 +167,7 @@ export class Room {
     const hand = h => { const dx = h[0] - x, dy = h[1] - y, dz = h[2] - z, d = Math.hypot(dx, dy, dz), k = d > reach * big ? reach * big / d : 1; return [x + dx * k, y + dy * k, z + dz * k]; };
     p.moved = Math.hypot(x - p.x, z - p.z);
     p.x = x; p.y = y; p.z = z; p.yaw = m.y; p.pitch = Math.max(-1.6, Math.min(1.6, m.p));
-    p.l = hand(m.l); p.r = hand(m.r); p.f = m.f & 7;
+    p.l = hand(m.l); p.r = hand(m.r); p.f = m.f & 127;      // lamp, two platforms, two closed hands, and which hand has the pickaxe
     if (m.n > 0 && !p.mods.has('quiet')) p.noise = Math.min(1, +m.n || 0);
   }
   held(p) { return this.phase === 'hunt' && p.role === 'monster' && this.time < RULES.headStart; }
@@ -307,8 +307,8 @@ export class Room {
   tick(dt) {
     this.time0 += dt;
     for (const o of this.ores) if (o.hp <= 0 && (o.back -= dt) <= 0) o.hp = RULES.oreHits;
-    const speed = p => (p.role === 'monster' ? 15 : 12);
-    for (const p of this.players.values()) p.budget = Math.min(5, p.budget + speed(p) * dt);
+    const speed = p => (p.mods.has('speed') ? 36 : 28);      // a little over the game's own top speeds of 28 and 20 metres a second
+    for (const p of this.players.values()) p.budget = Math.min(9, p.budget + speed(p) * dt);
     if (!this.humans.length) return;
     if (this.phase === 'over') { this.clock -= dt; if (this.clock <= 0) this.toRoam(); return; }
     this.time += dt;

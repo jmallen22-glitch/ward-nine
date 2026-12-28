@@ -389,5 +389,7 @@ export const SIGNS = [
   { t: 'it looks like one of us', x: cellX(16) - 1.38, y: 1.6, z: cellZ(33), n: 'e', w: 2.2, k: 'scrawl' },
   { t: 'do not look away', x: cellX(10), y: 1.6, z: cellZ(6) + 1.38, n: 'n', w: 2.2, k: 'scrawl' }, { t: 'it can hear you talk', x: cellX(7), y: 1.5, z: cellZ(14) - 1.38, n: 's', w: 2.4, k: 'scrawl' },
   { t: 'stay in the light', x: cellX(14) + 1.38, y: 1.7, z: cellZ(11), n: 'w', w: 2, k: 'scrawl' }, { t: 'it only moves when you blink', x: cellX(16), y: 1.6, z: cellZ(14) + 1.38, n: 'n', w: 2.4, k: 'scrawl' },
+  { t: 'nobody was discharged', x: cellX(20), y: 1.6, z: cellZ(6) + 1.38, n: 'n', w: 2.5, k: 'scrawl' }, { t: 'he is still on the ward', x: cellX(9), y: 1.6, z: cellZ(14) + 1.38, n: 'n', w: 2.4, k: 'scrawl' },
+  { t: 'it wears their faces', x: cellX(18) + 1.38, y: 1.6, z: cellZ(9), n: 'w', w: 2.3, k: 'scrawl' }, { t: 'do not fall asleep', x: cellX(5) + 1.38, y: 1.6, z: cellZ(8), n: 'w', w: 2.2, k: 'scrawl' },
   { t: 'we dug too far', x: cellX(5) - 1.38, y: 1.6, z: cellZ(12), n: 'e', w: 2, k: 'scrawl' },
 ];
