@@ -430,10 +430,11 @@ export const SIGNS = [
   over(SAFE_DOORS[0], 's', 'Not safe', 'warn'), over(SAFE_DOORS[1], 'n', 'Not safe', 'warn'), over(SAFE_DOORS[2], 'e', 'Not safe', 'warn'), over(SAFE_DOORS[3], 'w', 'Not safe', 'warn'), over(STAFF_DOORS[0], 'w', 'Staff only', 'warn'), over(STAFF_DOORS[1], 'n', 'Staff only', 'warn'), over(STAFF_DOORS[2], 'e', 'Staff only', 'warn'), over(D1.office, 'n', 'Office'), over(D1.pump1, 'n', 'Pump room'), over(D1.pump2, 'n', 'Pump room'),
   { t: 'Reception', x: cellX(11) + 0.7, y: 2.4, z: cellZ(8) - 1.3, n: 's', w: 1.5, k: 'sign' }, { t: 'Beds', x: cellX(10) - 1.3, y: 2.15, z: cellZ(9) - 0.15, n: 'e', w: 0.9, k: 'sign' },
   { t: 'it looks like one of us', x: cellX(16) - 1.38, y: 1.6, z: cellZ(33), n: 'e', w: 2.2, k: 'scrawl' },
-  { t: 'do not look away', x: cellX(10), y: 1.6, z: cellZ(6) + 1.38, n: 'n', w: 2.2, k: 'scrawl' }, { t: 'it can hear you talk', x: cellX(7), y: 1.5, z: cellZ(14) - 1.38, n: 's', w: 2.4, k: 'scrawl' },
-  { t: 'stay in the light', x: cellX(14) + 1.38, y: 1.7, z: cellZ(11), n: 'w', w: 2, k: 'scrawl' }, { t: 'it only moves when you blink', x: cellX(16), y: 1.6, z: cellZ(14) + 1.38, n: 'n', w: 2.4, k: 'scrawl' },
+  { t: 'do not look away', x: cellX(10), y: 1.6, z: cellZ(6) + 1.38, n: 'n', w: 2.2, k: 'scrawl' }, { t: 'it can hear you talk', x: cellX(7), y: 1.5, z: cellZ(14) - 1.28, n: 's', w: 2.4, k: 'scrawl' },
+  { t: 'stay in the light', x: cellX(14), y: 1.7, z: cellZ(6) + 1.38, n: 'n', w: 2, k: 'scrawl' }, { t: 'it only moves when you blink', x: cellX(16), y: 1.6, z: cellZ(14) + 1.38, n: 'n', w: 2.4, k: 'scrawl' },
   { t: 'nobody was discharged', x: cellX(20), y: 1.6, z: cellZ(6) + 1.38, n: 'n', w: 2.5, k: 'scrawl' }, { t: 'he is still on the ward', x: cellX(9), y: 1.6, z: cellZ(14) + 1.38, n: 'n', w: 2.4, k: 'scrawl' },
   { t: 'it wears their faces', x: cellX(18) + 1.38, y: 1.6, z: cellZ(9), n: 'w', w: 2.3, k: 'scrawl' }, { t: 'do not fall asleep', x: cellX(5) + 1.38, y: 1.6, z: cellZ(8), n: 'w', w: 2.2, k: 'scrawl' },
   { t: 'The deep', x: cellX(17) + 1.32, y: -0.72, z: cellZ(8), n: 'w', w: 1.5, k: 'warn' }, { t: 'keep digging', x: cellX(19) - 1.3, y: -5.2, z: cellZ(7) + 0.2, n: 'e', w: 1.8, k: 'scrawl' }, { t: 'it sleeps under the ward', x: cellX(19) - 0.3, y: -7.4, z: cellZ(18) - 1.3, n: 's', w: 2.2, k: 'scrawl' },
   { t: 'we dug too far', x: cellX(5) - 1.38, y: 1.6, z: cellZ(12), n: 'e', w: 2, k: 'scrawl' },
 ];
+for (const s of SIGNS) if (s.n === 'e' && (s.t === 'Be the Monster' || (s.t === 'Not safe' && s.x < 0))) s.y = 2.88;      // over the pipe, not behind it

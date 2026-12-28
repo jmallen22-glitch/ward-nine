@@ -9,7 +9,7 @@ import { WebSocketServer } from 'ws';
 import { Room, RULES, TICK } from '../public/shared/room.js';
 import { cleanCode } from '../public/shared/catalog.js';
 
-const LATEST = process.env.LATEST || '1.4';      // the version on the website. Older games are told about it
+const LATEST = process.env.LATEST || '1.5';      // the version on the website. Older games are told about it
 const newer = (a, b) => { const [x, y] = [a, b].map(v => v.split('.').map(Number)); return x[0] > y[0] || (x[0] === y[0] && x[1] > y[1]); };
 const PORT = +process.env.PORT || 8080;
 const MAX_CLIENTS = +process.env.MAX_CLIENTS || 400;
