@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: ward-nine
+    runtime: docker
+    numInstances: 1        # rooms live in memory, so run exactly one copy per address
+    healthCheckPath: /healthz
+    envVars:
+      - key: TRUST_PROXY
+        value: "1"
+      - key: OWNER_KEY        # Render asks you for this: 12 to 24 letters and numbers
+        sync: false

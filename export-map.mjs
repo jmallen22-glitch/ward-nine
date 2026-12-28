@@ -1,0 +1,9 @@
+// Writes the map the Unity game reads. Run it after changing public/shared/map.js:  node export-map.mjs ../WardNine/Assets/WardNine/Resources/map.json
+import * as M from './public/shared/map.js'; import { writeFileSync } from 'node:fs';
+const r = o => JSON.parse(JSON.stringify(o, (k, v) => (typeof v === 'number' ? Math.round(v * 1e4) / 1e4 : v)));
+const ceil = [], room = []; for (let j = 0; j < M.D; j++) for (let i = 0; i < M.W; i++) { ceil.push(M.ceilAt(i, j)); room.push(M.ROOMS.indexOf(M.roomIn(i, j))); }
+const { SAFE_DOORS, DOORS, EXIT, WARDROBE_DOOR, DIG_DOOR, W } = M, e = d => Math.min(d.j * W + d.i, (d.dir === 'x' ? d.j * W + d.i + 1 : (d.j + 1) * W + d.i)) * 2 + (d.dir === 'x' ? 0 : 1);
+const out = { rooms: M.ROOMS.map(({ name, safe, wall, floor, roof }) => ({ name, safe: !!safe, wall, floor, roof })), ceil, room, props: M.props, safeDoors: SAFE_DOORS, exit: EXIT, vault: M.VAULT, smelter: M.SMELTER, vote: M.VOTE, exchange: M.EXCHANGE, loot: M.LOOT_SPOTS, vaultLoot: M.VAULT_SPOTS, keys: M.KEY_SPOTS, doors: [...SAFE_DOORS, ...DOORS, EXIT, M.VAULT, ...M.STAFF_DOORS, WARDROBE_DOOR, DIG_DOOR, M.MONSTER_DOOR].map(d => ({ e: e(d), x: d.x, z: d.z, dir: d.dir })),
+  shut: [...M.SHUT], lamps: M.LAMPS, signs: M.SIGNS, models: M.models, pipes: M.PIPES, spawns: M.SPAWNS, monsterSpawns: M.MONSTER_SPAWNS, stillSpawns: M.STILL_SPAWNS, ores: M.ORES, displays: M.DISPLAYS, patrol: M.PATROL,
+  breaker: M.BREAKER, computer: M.COMPUTER, board: M.NIGHT_BOARD, staffDoors: M.STAFF_DOORS, staffSpots: M.STAFF_SPOTS, hammers: M.HAMMERS, panels: M.PANELS, cameras: M.CAMERAS, arenas: Object.entries(M.ARENAS).map(([id, a]) => ({ id, ...a })), monsterBoard: M.MONSTER_BOARD, noticeBoard: M.NOTICE_BOARD, modShop: M.MOD_SHOP, mirror: M.MIRROR, dummies: M.DUMMIES, monsterButton: M.MONSTER_BUTTON };
+writeFileSync(process.argv[2], JSON.stringify(r(out)));

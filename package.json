@@ -1,0 +1,10 @@
+{
+  "name": "ward-nine",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Ward Nine: multiplayer VR horror with arm-swing movement",
+  "engines": { "node": ">=18" },
+  "scripts": { "start": "node server/server.js", "test": "node --test" },
+  "dependencies": { "ws": "^8.18.0" }
+}

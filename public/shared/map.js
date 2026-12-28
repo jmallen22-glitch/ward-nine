@@ -1,0 +1,393 @@
+// An abandoned underground base: a grid of cells with a ceiling height each (0 = solid), doorways between some cells, and box-shaped props.
+// Collision, line of sight and path-finding all live here so the server and the client agree.
+export const CELL = 2.8, W = 25, D = 44, MID = 10.5;     // MID: the row the main room is centred on
+export const VENT = 1.5;               // players fit in the air ducts, monsters do not
+const ceil = new Float32Array(W * D);
+const H = 3;                           // corridor height
+
+export const ROOMS = [
+  { name: 'Main room', x: 10, z: 8, w: 5, d: 5, h: 3.4, wall: 'wall', floor: 'lino', roof: 'ceiling', safe: true },
+  { name: 'Cosmetics shop', x: 7, z: 11, w: 3, d: 3, h: 3.2, wall: 'tiles', floor: 'lino', roof: 'ceiling', safe: true },
+  { name: 'Cave', x: 15, z: 7, w: 3, d: 3, h: 4.2, wall: 'rock', floor: 'rock', roof: 'rock', safe: true },
+  { name: 'Monster room', x: 7, z: 7, w: 3, d: 3, h: 3.4, wall: 'tiles', floor: 'tiles', roof: 'concrete', safe: true },
+  { name: 'Barracks', x: 2, z: 1, w: 5, d: 4, h: 3.2, wall: 'wall', floor: 'lino', roof: 'ceiling' },
+  { name: 'Turbine hall', x: 9, z: 1, w: 7, d: 4, h: 6.6, wall: 'concrete', floor: 'concrete', roof: 'concrete' },
+  { name: 'Control room', x: 19, z: 1, w: 5, d: 4, h: 3.4, wall: 'wall', floor: 'lino', roof: 'ceiling' },
+  { name: 'Cold store', x: 1, z: 8, w: 3, d: 4, h: 3.2, wall: 'tiles', floor: 'tiles', roof: 'concrete' },
+  { name: 'Loading dock', x: 20, z: 8, w: 4, d: 5, h: 5, wall: 'wall', floor: 'concrete', roof: 'concrete' },
+  { name: 'Deep mine', x: 2, z: 16, w: 7, d: 4, h: 4.4, wall: 'rock', floor: 'rock', roof: 'rock' },
+  { name: 'Canteen', x: 10, z: 16, w: 5, d: 4, h: 3.4, wall: 'wall', floor: 'lino', roof: 'ceiling' },
+  { name: 'Vault', x: 17, z: 16, w: 3, d: 3, h: 3, wall: 'iron', floor: 'concrete', roof: 'concrete' },
+  { name: 'Generator room', x: 21, z: 16, w: 3, d: 4, h: 5.2, wall: 'concrete', floor: 'concrete', roof: 'concrete' },
+  { name: 'Voting room', x: 10, z: 21, w: 4, d: 2, h: 3.2, wall: 'wall', floor: 'lino', roof: 'ceiling', safe: true },      // no doors: you are brought here by the red button
+  { name: 'Staff room', x: 15, z: 11, w: 2, d: 2, h: 3, wall: 'wall', floor: 'lino', roof: 'ceiling', safe: true, staff: true },
+  // The other hunting grounds, a long way south. You only get there by starting a round on them.
+  { name: 'Depot', x: 1, z: 24, w: 11, d: 11, h: 5.6, wall: 'concrete', floor: 'concrete', roof: 'concrete' },
+  { name: 'Depot office', x: 2, z: 36, w: 4, d: 3, h: 3, wall: 'wall', floor: 'lino', roof: 'ceiling' },
+  { name: 'Staff booth', x: 10, z: 36, w: 2, d: 2, h: 2.8, wall: 'wall', floor: 'lino', roof: 'ceiling', safe: true, staff: true },
+  { name: 'Cistern', x: 15, z: 24, w: 4, d: 4, h: 4.6, wall: 'rock', floor: 'concrete', roof: 'rock' },
+  { name: 'Pump room', x: 20, z: 38, w: 5, d: 5, h: 4.2, wall: 'concrete', floor: 'concrete', roof: 'concrete' },
+  { name: 'Sump', x: 15, z: 38, w: 4, d: 5, h: 3.6, wall: 'rock', floor: 'concrete', roof: 'rock' },
+  { name: 'Staff booth', x: 18, z: 33, w: 2, d: 2, h: 2.8, wall: 'wall', floor: 'lino', roof: 'ceiling', safe: true, staff: true },
+];
+const HALLS = [
+  [12, 26, 1, 1, H], [12, 33, 1, 1, H], [13, 26, 1, 8, H], [3, 35, 1, 1, H], [10, 35, 1, 1, H], [6, 37, 3, 1, VENT], [8, 35, 1, 2, VENT],            // depot
+  [19, 25, 6, 1, 2.8], [24, 26, 1, 12, 2.8], [21, 26, 1, 12, 2.8], [16, 28, 1, 10, 2.8], [17, 30, 7, 1, 2.8], [20, 33, 1, 1, 2.8], [19, 40, 1, 1, 2.8], [22, 35, 2, 1, VENT],     // tunnels
+  [4, 6, 19, 1, H], [5, 14, 18, 1, H], [5, 7, 1, 7, H], [18, 7, 1, 7, H],        // the ring
+  [12, 7, 1, 1, H], [12, 13, 1, 1, H], [6, 10, 4, 1, H], [15, 10, 3, 1, H],      // ways out of the main room
+  [4, 5, 1, 1, H], [12, 5, 1, 1, H], [20, 5, 1, 1, H], [4, 9, 1, 1, H], [19, 10, 1, 1, H], [5, 15, 1, 1, H], [12, 15, 1, 1, H], [18, 15, 1, 1, H], [22, 15, 1, 1, H],
+  [22, 7, 1, 1, H], [22, 13, 1, 1, H],
+  [24, 10, 1, 1, H],                                                              // outside: the way home
+  [7, 2, 2, 1, VENT], [16, 3, 3, 1, VENT], [9, 18, 1, 1, VENT], [4, 11, 1, 1, VENT],
+];
+const roomOf = new Int8Array(W * D).fill(-1);
+function fill(x, z, w, d, h, r = -1) { for (let j = z; j < z + d; j++) for (let i = x; i < x + w; i++) { ceil[j * W + i] = h; roomOf[j * W + i] = r; } }
+for (const [x, z, w, d, h] of HALLS) fill(x, z, w, d, h);
+ROOMS.forEach((r, n) => fill(r.x, r.z, r.w, r.d, r.h, n));
+
+export const cellX = i => (i + 0.5 - W / 2) * CELL;
+export const cellZ = j => (j + 0.5 - MID) * CELL;
+export const toI = x => Math.floor(x / CELL + W / 2);
+export const toJ = z => Math.floor(z / CELL + MID);
+export const ceilAt = (i, j) => (i < 0 || j < 0 || i >= W || j >= D ? 0 : ceil[j * W + i]);
+export const roomIn = (i, j) => (ceilAt(i, j) ? ROOMS[roomOf[j * W + i]] : undefined);
+export const roomAt = (x, z) => { const i = toI(x), j = toJ(z); return roomIn(i, j)?.name || (i === 24 && j === 10 ? 'Outside' : ceilAt(i, j) === VENT ? 'Air duct' : j > 22 && i > 14 ? 'Tunnel' : 'Corridor'); };
+/** The main room is the safe zone: monsters cannot enter it or reach into it. */
+export const isSafe = (x, z) => !!roomIn(toI(x), toJ(z))?.safe;
+
+// ---------- props: { k: material, min corner x0,y0,z0, max corner x1,y1,z1 }
+export const props = [];
+function box(k, x, y, z, sx, sy, sz) {     // x,z centre; y is the underside
+  const b = { k, x0: x - sx / 2, x1: x + sx / 2, y0: y, y1: y + sy, z0: z - sz / 2, z1: z + sz / 2 };
+  props.push(b);
+  return b;
+}
+const at = (i, j, ox = 0, oz = 0) => [cellX(i) + ox, cellZ(j) + oz];
+/** A box beside a cell's centre. swap turns it a quarter turn. */
+/** Models to show: { m: name, x, y, z, r: quarter turns, s: scale }. Collision comes from the boxes, looks from these. */
+export const models = [];
+const mdl = (m, i, j, ox, oz, y = 0, r = 0, s = 1) => { const [x, z] = at(i, j, ox, oz); models.push({ m, x, y, z, r, s }); };
+function put(k, i, j, ox, oz, y, sx, sy, sz, swap) { const [x, z] = at(i, j, ox, oz); return swap ? box(k, x, y, z, sz, sy, sx) : box(k, x, y, z, sx, sy, sz); }
+
+// ---------- doorways. A door sits on the edge between a cell and the next one along x ('x') or z ('z').
+export const GAP = 0.78, LINTEL = 2.25;
+const doors = new Map(), edge = (i, j, a, b) => Math.min(j * W + i, b * W + a) * 2 + (i === a ? 1 : 0);
+function door(i, j, dir) {
+  const [a, b] = dir === 'x' ? [i + 1, j] : [i, j + 1], h = Math.max(ceilAt(i, j), ceilAt(a, b)), side = CELL / 2 - GAP;
+  const x = dir === 'x' ? cellX(i) + CELL / 2 : cellX(i), z = dir === 'z' ? cellZ(j) + CELL / 2 : cellZ(j), t = 0.18;
+  for (const s of [-1, 1]) dir === 'x' ? box('wall', x, 0, z + s * (GAP + side / 2), t, h, side) : box('wall', x + s * (GAP + side / 2), 0, z, side, h, t);
+  dir === 'x' ? box('wall', x, LINTEL, z, t, h - LINTEL, GAP * 2) : box('wall', x, LINTEL, z, GAP * 2, h - LINTEL, t);
+  const d = { x, z, dir, i, j }; doors.set(edge(i, j, a, b), d); return d;
+}
+const plate = d => (d.dir === 'x' ? { k: 'metal', x0: d.x - 0.05, x1: d.x + 0.05, y0: 0, y1: LINTEL, z0: d.z - GAP, z1: d.z + GAP } : { k: 'metal', x0: d.x - GAP, x1: d.x + GAP, y0: 0, y1: LINTEL, z0: d.z - 0.05, z1: d.z + 0.05 });
+/** Doorways of the safe zone. They stand open to players and are always shut to monsters. */
+export const SAFE_DOORS = [door(12, 7, 'z'), door(12, 12, 'z'), door(9, 10, 'x'), door(14, 10, 'x')].map(d => ({ ...d, ...plate(d) }));
+const D1 = {
+  barracks: door(4, 4, 'z'), turbine: door(12, 4, 'z'), control: door(20, 4, 'z'), cold: door(3, 9, 'x'), mine: door(5, 15, 'z'), canteen: door(12, 15, 'z'), generator: door(22, 15, 'z'),
+  dp1: door(11, 26, 'x'), dp2: door(11, 33, 'x'), office: door(3, 35, 'z'), pump1: door(21, 37, 'z'), pump2: door(24, 37, 'z'), sump: door(19, 40, 'x'),
+  dockW: door(19, 10, 'x'), dockN: door(22, 7, 'z'), dockS: door(22, 12, 'z'), a: door(8, 6, 'x'), b: door(16, 6, 'x'), c: door(9, 14, 'x'), d: door(15, 14, 'x'),
+};
+export const DOORS = Object.values(D1);
+/** The vault. It opens when somebody brings the keycard to it. */
+export const VAULT = { ...door(18, 15, 'z') }; Object.assign(VAULT, plate(VAULT));
+/** The shutter to the outside. It rises when all the fuses are in. */
+export const EXIT = { ...door(23, 10, 'x') }; Object.assign(EXIT, plate(EXIT));
+export const outside = (x, z) => toI(x) === 24 && toJ(z) === 10;
+
+/** Only staff can open these: one off the main room, one on each of the other maps. */
+export const STAFF_DOORS = [door(14, 12, 'x'), door(10, 35, 'z'), door(19, 33, 'x')].map(d => ({ ...d, ...plate(d) }));
+export const MONSTER_DOOR = door(9, 8, 'x');
+export const WARDROBE_DOOR = door(9, 12, 'x'), DIG_DOOR = door(14, 8, 'x');
+// Rooms that sit right against a corridor need real walls: every edge out of them except the door.
+const shut = new Set();
+for (const q of ROOMS.filter(r => r.safe && r.name !== 'Main room')) {
+  for (let j = q.z; j < q.z + q.d; j++) for (let i = q.x; i < q.x + q.w; i++) for (const [a, b] of [[i + 1, j], [i - 1, j], [i, j + 1], [i, j - 1]]) {
+    const e = edge(i, j, a, b); if (!ceilAt(a, b) || roomIn(a, b) === q || doors.has(e) || shut.has(e)) continue;
+    shut.add(e); const h = Math.max(ceilAt(i, j), ceilAt(a, b)), x = (cellX(i) + cellX(a)) / 2, z = (cellZ(j) + cellZ(b)) / 2; box('wall', x, 0, z, i === a ? CELL : 0.18, h, i === a ? 0.18 : CELL);
+  }
+}
+export const SHUT = shut;
+
+// ---------- furniture. Plenty of it is there to be grabbed, climbed and hidden behind. Kind 'x' is collision only.
+const spotAt = (i, j, ox, y, oz, r = 0) => { const [x, z] = at(i, j, ox, oz); return { x, y, z, r }; };
+export const BREAKER = spotAt(10, 11, -0.95, 1.2, 0, 1);
+put('x', 10, 11, -0.95, 0, 0, 0.7, 1.75, 1.5); mdl('generator', 10, 11, -0.95, 0, 0, 1);
+export const COMPUTER = spotAt(11, 8, 0.7, 0.78, -0.92, 0);
+put('x', 11, 8, 0.7, -0.92, 0, 1.7, 0.76, 0.72); put('x', 11, 8, 0.7, -1.05, 0.76, 0.62, 0.55, 0.42); mdl('desk', 11, 8, 0.7, -0.92); mdl('computer', 11, 8, 0.7, -0.97, 0.77);
+export const NIGHT_BOARD = spotAt(12, 12, -1.9, 1.9, 1.36, 2);
+export const MONSTER_BOARD = spotAt(7, 8, -1.32, 1.35, 0, 1);
+/** Press this to play as the monster. */
+export const MONSTER_BUTTON = spotAt(8, 8, 0.75, 1, 0, 1); put('x', 8, 8, 0.75, 0, 0, 0.5, 0.95, 0.5); mdl('pedestal', 8, 8, 0.75, 0, 0, 1);
+/** Where people choose the next round: maps on one wall, modes on the other, a way back, and a clock. */
+const vx = cellX(11) + 1.4, vz = cellZ(21) + 1.4;
+export const VOTE = { maps: [-3.2, 0, 3.2].map(o => ({ x: vx + o, y: 1.55, z: vz - 2.78, r: 0 })), modes: [-3.2, 0, 3.2].map(o => ({ x: vx + o, y: 1.55, z: vz + 2.78, r: 2 })), leave: { x: vx - 5.58, y: 1.3, z: vz, r: 1 }, clock: { x: vx + 5.58, y: 1.75, z: vz, r: 3 },
+  spawns: [[-1.8, -0.9], [0, -0.9], [1.8, -0.9], [-1.8, 0.9], [0, 0.9], [1.8, 0.9]].map(([x, z]) => ({ x: vx + x, y: 1, z: vz + z })) };
+export const NOTICE_BOARD = spotAt(10, 8, 0.4, 1.7, -1.36, 0); mdl('noticeboard', 10, 8, 0.4, -1.38, 1.7, 0);
+export const MOD_SHOP = spotAt(14, 9, 0.9, 1.1, 0.9, 3); put('x', 14, 9, 0.95, 0.9, 0, 0.7, 1.9, 1.5); mdl('modmachine', 14, 9, 0.95, 0.9, 0, 3);
+const gurney = (i, j, ox, oz, swap) => { put('x', i, j, ox, oz, 0.5, 1.95, 0.3, 0.72, swap); for (const s of [-1, 1]) swap ? put('x', i, j, ox, oz + s * 0.75, 0, 0.6, 0.5, 0.07) : put('x', i, j, ox + s * 0.75, oz, 0, 0.07, 0.5, 0.6); mdl('gurney', i, j, ox, oz, 0, swap ? 1 : 0); };
+const bed = (i, j, ox, oz, s = 1) => { put('x', i, j, ox, oz, 0.3, 0.9, 0.3, 1.9); put('x', i, j, ox, oz - s * 0.95, 0, 0.9, 1.05, 0.06); put('x', i, j, ox, oz + s * 0.95, 0, 0.9, 0.7, 0.06); mdl('bed', i, j, ox, oz, 0, s > 0 ? 0 : 2); };
+const locker = (i, j, ox, oz, n = 1, r = 0) => { put('x', i, j, ox, oz, 0, 0.6 * n, 1.95, 0.5, r % 2); for (let k = 0; k < n; k++) { const o = (k - (n - 1) / 2) * 0.6; r % 2 ? mdl('locker', i, j, ox, oz + o, 0, r) : mdl('locker', i, j, ox + o, oz, 0, r); } };
+const shelf = (i, j, ox, oz, swap) => { for (const y of [0.1, 0.72, 1.34, 1.96]) put('x', i, j, ox, oz, y, 1.8, 0.05, 0.5, swap); for (const s of [-1, 1]) swap ? put('x', i, j, ox, oz + s * 0.9, 0, 0.5, 2.05, 0.05) : put('x', i, j, ox + s * 0.9, oz, 0, 0.05, 2.05, 0.5); mdl('shelf', i, j, ox, oz, 0, swap ? 1 : 0); };
+const crate = (i, j, ox, oz, s = 0.9, y = 0) => { put('x', i, j, ox, oz, y, s, s, s); mdl('crate', i, j, ox, oz, y, 0, s); };
+const chair = (i, j, ox, oz, r) => { put('x', i, j, ox, oz, 0.4, 0.44, 0.08, 0.44); mdl('chair', i, j, ox, oz, 0, r); };
+const table = (i, j, ox, oz, swap) => { put('x', i, j, ox, oz, 0.76, 0.76, 0.12, 2, swap); put('x', i, j, ox, oz, 0, 0.4, 0.76, 0.6, swap); mdl('slab', i, j, ox, oz, 0, swap ? 1 : 0); };
+const counter = (i, j, ox, oz, swap) => { put('x', i, j, ox, oz, 0, 2.4, 0.92, 0.8, swap); mdl('counter', i, j, ox, oz, 0, swap ? 1 : 0); };
+const barrel = (i, j, ox, oz) => { put('x', i, j, ox, oz, 0, 0.56, 0.88, 0.56); mdl('barrel', i, j, ox, oz); };
+
+// Be the Monster
+chair(9, 7, 0.6, -0.95, 0); locker(9, 9, 0.2, 1.12, 2, 2); barrel(7, 9, -0.95, 0.95); crate(7, 7, -0.9, -0.9, 0.8);
+// The keycard lies on one of these little crates
+const KEY_CRATES = [[21, 2, 0.95, 0.2], [6, 2, 0.95, 0.3], [2, 9, -0.95, 0.4], [14, 18, 0.95, 0.4], [9, 2, -0.95, 0.4]];
+// Main room
+box('plaster', 0, 2.95, cellZ(9) + 0.7, CELL * 5, 0.45, 0.6);                                   // the dropped beam
+for (const i of [10, 13]) put('plaster', i, 9, 1.4, 0.7, 0, 0.5, 2.96, 0.5);
+shelf(13, 8, 0.6, -1.03); locker(14, 8, -0.4, -1.04, 1);
+chair(13, 12, 0.3, 0.95, 2); chair(13, 12, 0.95, 0.95, 2); gurney(14, 12, 0.05, 0.9); bed(10, 9, -0.8, -0.15);
+/** Loot goes in here and comes out as scrap. */
+export const SMELTER = spotAt(10, 12, 0.35, 1, 0.84, 2); put('x', 10, 12, 0.35, 0.84, 0, 1.2, 1.7, 0.95); mdl('smelter', 10, 12, 0.35, 0.84, 0, 2); locker(11, 12, -0.65, 1.04, 2, 2);
+/** Ore from the cave and the mine is weighed here and turned into gems. */
+export const EXCHANGE = spotAt(15, 9, -0.9, 1, 0.35, 1); put('x', 15, 9, -0.92, 0.35, 0, 0.75, 1.5, 1.1); mdl('exchange', 15, 9, -0.92, 0.35, 0, 1);
+export const PIPES = [                                                                          // runs of pipe: from, to, radius
+  [cellX(10) - 1.2, 2.55, cellZ(11), cellX(10) - 1.2, 2.55, cellZ(8) - 1.3, 0.1], [cellX(10) - 1.2, 1.7, cellZ(11), cellX(10) - 1.2, 2.55, cellZ(11), 0.1], [cellX(10) - 1.2, 2.8, cellZ(8) - 1.2, cellX(14) + 1.3, 2.8, cellZ(8) - 1.2, 0.07],
+];
+for (const [j, a, b] of [[6, 4, 22], [14, 5, 22]]) PIPES.push([cellX(a) - 1.3, 2.58, cellZ(j) - 1.05, cellX(b) + 1.3, 2.58, cellZ(j) - 1.05, 0.075], [cellX(a) - 1.3, 2.72, cellZ(j) + 1.12, cellX(b) + 1.3, 2.72, cellZ(j) + 1.12, 0.05]);
+for (const i of [5, 18]) PIPES.push([cellX(i) + 1.05, 2.58, cellZ(7) - 1.3, cellX(i) + 1.05, 2.58, cellZ(13) + 1.3, 0.075]);
+PIPES.push([cellX(9) - 1.3, 3.6, cellZ(1) - 1.2, cellX(15) + 1.3, 3.6, cellZ(1) - 1.2, 0.16], [cellX(9) - 1.3, 4.1, cellZ(1) - 1.25, cellX(15) + 1.3, 4.1, cellZ(1) - 1.25, 0.09], [cellX(21) - 1.3, 2.1, cellZ(19) + 1.1, cellX(23) + 1.3, 2.1, cellZ(19) + 1.1, 0.12]);
+// Cosmetics shop: shelves of things to buy on three walls, a mirror, and three dummies wearing the good stuff
+export const DISPLAYS = [];
+{ const put1 = (slot, n, x, y, z, r) => DISPLAYS.push({ slot, n, x, y, z, r }), X0 = cellX(7) - 1.4, X1 = cellX(9) + 1.4, Z0 = cellZ(11) - 1.4, Z1 = cellZ(13) + 1.4;
+  for (const y of [0.85, 1.5]) { box('wood', (X0 + X1) / 2, y - 0.05, Z0 + 0.2, 7.2, 0.05, 0.42); box('wood', X0 + 0.2, y - 0.05, (Z0 + Z1) / 2 + 0.2, 0.42, 0.05, 6.4); }
+  box('wood', X0 + 2.7, 0.92, Z1 - 0.17, 3.9, 0.05, 0.34);
+  for (let n = 0; n < 8; n++) put1('hat', n, X0 + 1.35 + (n % 4) * 1.75, n < 4 ? 1.5 : 0.85, Z0 + 0.2, 0);
+  for (let n = 0; n < 6; n++) put1('face', n, X0 + 0.2, n < 3 ? 1.5 : 0.85, Z0 + 1.7 + (n % 3) * 0.95, 1);
+  for (let n = 0; n < 6; n++) put1('lamp', n, X0 + 0.2, n < 3 ? 1.5 : 0.85, Z0 + 4.75 + (n % 3) * 0.95, 1);
+  for (let n = 0; n < 4; n++) put1('skin', n, X0 + 1.3 + n * 0.95, 1.15, Z1 - 0.16, 2); }
+export const MIRROR = { x: cellX(9) - 0.25, y: 1.15, z: cellZ(13) + 1.27, r: 2 };
+export const DUMMIES = [-1, 0, 1].map(k => spotAt(8, 12, 0.35, 0, k * 1.35, 1)); for (const k of [-1, 0, 1]) put('plaster', 8, 12, 0.35, k * 1.35, 0, 0.7, 0.3, 0.7);
+// Dig site: chip ore out of the walls for experience
+const ore = (i, j, ox, y, oz, rich) => { const [x, z] = at(i, j, ox, oz); return { x, y, z, rich: !!rich }; };
+export const ORES = [
+  ore(16, 7, 0.3, 1.0, -1.22), ore(17, 7, -0.4, 0.6, -1.22), ore(17, 8, 1.22, 1.2, 0.1), ore(17, 9, 1.22, 0.7, -0.5), ore(16, 9, 0.5, 1.1, 1.22), ore(17, 9, -0.7, 0.6, 1.22), ore(15, 9, 0.75, 0.9, 1.22), ore(15, 7, 0.4, 0.7, -1.22),
+  ore(2, 16, -1.2, 0.8, 0.3, 1), ore(2, 18, -1.2, 1.2, 0, 1), ore(3, 19, 0.2, 0.7, 1.22, 1), ore(5, 19, 0.6, 1.1, 1.22, 1), ore(7, 19, 0, 0.6, 1.22, 1), ore(8, 16, 1.2, 0.9, -0.2, 1),
+];
+mdl('pickrack', 14, 9, 1.28, -0.55, 1.2, 3);
+const rock = (i, j, ox, oz, s) => { put('x', i, j, ox, oz, 0, s * 1.3, s * 0.95, s * 1.3); mdl('boulder', i, j, ox, oz, 0, (i + j) % 4, s); };
+rock(17, 7, 0.68, -0.66, 0.78); rock(17, 9, 0.62, 0.62, 0.95); rock(16, 9, 0.1, 0.75, 0.6); rock(15, 7, -0.8, -0.75, 0.75);
+for (const [i, j, ox, oz, s] of [[15, 7, 0.9, 0.2, 1.1], [16, 9, -0.5, -0.1, 1.4], [17, 8, 0.3, -0.8, 1.2], [16, 7, 0.6, 0.6, 0.8], [17, 9, -0.2, 0.3, 0.9], [15, 9, 0.2, 0.2, 0.7]]) mdl('stalactite', i, j, ox, oz, 4.15, 0, s);
+for (const [i, j, ox, oz, s] of [[16, 7, 1.35, -0.75, 1], [17, 8, 0.95, 1.1, 1.1], [15, 9, 1.35, 0.95, 0.9]]) { put('x', i, j, ox, oz, 0, 0.3 * s, 0.85 * s, 0.3 * s); mdl('stalagmite', i, j, ox, oz, 0, 0, s); }
+for (const [i, j, ox, oz, s, r] of [[17, 7, -0.35, -0.95, 0.9, 0], [17, 8, 0.85, -0.5, 0.9, 2], [15, 8, 1.1, 1.35 + 1.0, 0.8, 1]]) mdl('crystal', i, j, ox, oz, 0, r, s);
+// Corridors
+crate(9, 6, 0.2, 0.9, 0.8); barrel(14, 6, 0.8, -0.95); barrel(14, 6, 0.15, -1.0); gurney(19, 6, 0.4, 0.95); chair(7, 6, 0, 1.0, 2); locker(4, 6, -1.12, 0, 3, 1); crate(22, 6, 0.85, -0.85); shelf(5, 12, 1.08, 0.2, true);
+crate(5, 14, -0.95, 0.95, 0.8); barrel(8, 14, 0.3, -1.0); locker(22, 14, 1.12, 0, 3, 3); gurney(14, 14, -0.4, 0.95); crate(18, 8, 0.9, 0, 0.8); crate(18, 12, -0.9, 0.3, 0.9); chair(17, 14, 0, -1.0, 0);
+// Barracks
+for (const [i, ox] of [[2, -0.55], [3, 0.4], [5, 0], [6, 0.55]]) bed(i, 1, ox, -0.35); bed(2, 4, -0.75, 0.3, -1); bed(6, 4, 0.75, 0.3, -1); locker(2, 2, -1.12, 0.9, 2, 1); crate(5, 4, 0.8, 0.95, 0.55);
+// Turbine hall: two dead machines, a gantry to climb, and something to climb it by
+const turbine = (i, ox) => { put('x', i, 2, ox, 1.4, 0, 4.7, 2.3, 1.8); mdl('turbine', i, 2, ox, 1.4); };
+turbine(10, 1.4); turbine(13, 1.4); put('x', 15, 2, 0.7, 1.4, 2.7, 1.3, 0.12, 6); mdl('gantry', 15, 2, 0.7, 1.4, 2.7); crate(15, 4, 0.8, 0.8, 1.1); crate(15, 4, 0.8, 0.8, 0.9, 1.1); mdl('console', 9, 1, 0.2, -0.95); put('x', 9, 1, 0.2, -0.95, 0, 1.7, 1.15, 0.7); barrel(9, 4, -0.95, 0.95);
+put('x', 11, 1, 1.4, -0.75, 3.0, 2.4, 0.16, 1.2); mdl('ledge', 11, 1, 1.4, -0.75, 3.0, 0, 2.4);
+// Control room
+const desk = (i, j, ox, oz, r = 0) => { put('x', i, j, ox, oz, 0, 1.7, 1.15, 0.7, r % 2); mdl('console', i, j, ox, oz, 0, r); }, rack = (i, j, ox, oz, r = 0) => { put('x', i, j, ox, oz, 0, 0.62, 2.05, 0.8, r % 2); mdl('rack', i, j, ox, oz, 0, r); };
+for (const [i, ox] of [[20, -0.6], [20, 1.2], [21, 0.2 + 0.0], [22, -0.8], [22, 1.0]].filter((_, k) => k !== 2)) desk(i, 1, ox, -0.95); for (const oz of [-0.7, 0, 0.7]) rack(23, 3, 0.95, oz, 3); desk(21, 3, 0, 0.98, 2); chair(20, 1, 0.3, 0.2, 2); chair(22, 1, 0.1, 0.3, 2); locker(19, 1, -1.12, 0, 2, 1);
+// Cold store
+put('x', 2, 11, 0, 1.08, 0, 5.4, 2, 0.6); for (let k = 0; k < 3; k++) mdl('drawers', 2, 11, (k - 1) * 1.8, 1.08, 0, 2); table(1, 9, 0.6, 1.4, true); shelf(2, 8, 0.2, -1.1); shelf(1, 8, -0.1, -1.1); crate(3, 8, 0.8, -0.85, 0.8); barrel(3, 11, 0.95, 0.2);
+// Loading dock
+put('x', 21, 9, 1.1, -0.1, 0.35, 5.2, 2.05, 1.95); mdl('ambulance', 21, 9, 1.1, -0.1); crate(20, 12, -0.8, 0.8, 1); crate(20, 12, 0.3, 0.9, 0.8); crate(20, 12, -0.8, 0.8, 0.75, 1); crate(23, 12, 0.8, 0.8, 1.1); barrel(23, 12, 0.9, -0.4); barrel(20, 8, -1.0, -1.0);
+// Deep mine: props to hold the roof, rails to nowhere, and the best ore in the base
+const frame = (i, j, o) => { for (const s of [-1, 1]) put('x', i, j, 1.4, s * 1.25 + o, 0, 0.24, 2.9, 0.24); put('x', i, j, 1.4, o, 2.9, 0.26, 0.26, 2.9); mdl('timber', i, j, 1.4, o); };
+frame(3, 17, -0.09); frame(6, 17, -0.09); frame(3, 18, 0.09); frame(6, 18, 0.09); put('x', 4, 17, 1.65, 1.4, 0.2, 1.5, 0.95, 0.95); mdl('minecart', 4, 17, 1.65, 1.4); crate(8, 19, 0.8, 0.8, 1); crate(8, 19, -0.3, 0.9, 0.7); barrel(2, 19, -0.9, 0.9); barrel(2, 19, -0.25, 1); mdl('pickrack', 6, 16, 0, -1.32, 1.2, 0);
+// Canteen
+counter(10, 17, -0.98, 0.3, true); counter(10, 18, -0.98, 0, true); shelf(13, 19, 0.1, 1.1); shelf(11, 19, 0, 1.1); locker(14, 16, 0.95, -1.08, 1); for (const i of [11, 13]) { counter(i, 17, 1.4, 1.4); chair(i, 17, 0.7, 0.55, 0); chair(i, 18, 2.0, -0.55, 2); }
+// Vault
+for (const oz of [-0.8, 0, 0.8]) { rack(17, 17, -1.0, oz, 1); rack(19, 17, 1.0, oz, 3); } shelf(18, 18, 0, 1.1); crate(17, 18, -0.8, 0.8, 0.8);
+// Generator room
+put('x', 21, 18, 0, 0.95, 0, 1.7, 2.6, 1.5); mdl('boiler', 21, 18, 0, 0.95, 0, 2); put('x', 23, 18, 0, 0.95, 0, 1.7, 2.6, 1.5); mdl('boiler', 23, 18, 0, 0.95, 0, 2); crate(23, 16, 0.8, -0.7, 1.1); crate(23, 16, 0.8, 0.5, 0.9); barrel(21, 16, -0.95, -0.95); barrel(21, 16, -0.3, -1.0);
+
+// Staff rooms: a rack for the hammer, screens to watch, somewhere to sit
+export const HAMMERS = [spotAt(16, 11, 0.6, 1.25, -1.34, 0), spotAt(11, 37, 1.34, 1.25, 0, 3), spotAt(18, 33, -1.34, 1.25, 0, 1)];
+for (const h of HAMMERS) models.push({ m: 'hammerrack', x: h.x, y: h.y, z: h.z, r: h.r, s: 1 });
+locker(15, 12, -0.4, 1.12, 2, 2); chair(16, 12, -0.2, 0.6, 1);
+/** The staff control desk: camera screens above, buttons below. */
+export const PANELS = [spotAt(16, 11, 1.02, 0, 1.4, 3), spotAt(10, 37, -1.02, 0, 0, 1), spotAt(18, 34, 0.3, 0, 1.02, 2)];
+for (const p of PANELS) { const s = p.r % 2; box('x', p.x, 0, p.z, s ? 0.7 : 1.7, 1.15, s ? 1.7 : 0.7); models.push({ m: 'console', x: p.x, y: 0, z: p.z, r: p.r, s: 1 }); }
+/** Security cameras: where each hangs, and the point it watches. */
+const watch = (name, map, [i, j, ox, oz, y], [a, b]) => ({ name, map, x: cellX(i) + ox, y, z: cellZ(j) + oz, tx: cellX(a), ty: 0.7, tz: cellZ(b) });
+export const CAMERAS = [
+  watch('Main room', 'base', [10, 8, -1.2, -1.2, 3.1], [13, 11]), watch('North corridor', 'base', [4, 6, -0.6, -1.0, 2.3], [14, 6]), watch('South corridor', 'base', [22, 14, 0.6, 1.0, 2.75], [12, 14]), watch('Turbine hall', 'base', [9, 1, -1.2, -1.2, 5.4], [13, 3]),
+  watch('Deep mine', 'base', [2, 16, -1.0, -1.0, 3.6], [6, 18]), watch('Vault', 'base', [17, 16, -1.2, -1.2, 2.75], [18, 18]), watch('Loading dock', 'base', [23, 12, 1.2, 1.2, 4.4], [21, 10]), watch('Cave', 'base', [15, 7, -1.1, -1.1, 3.4], [17, 9]),
+  watch('Depot west', 'depot', [1, 24, -1.2, -1.2, 4.2], [5, 30]), watch('Depot east', 'depot', [11, 34, 1.2, 1.2, 4.8], [7, 28]), watch('Cistern', 'tunnels', [15, 24, -1.1, -1.1, 3.8], [18, 27]), watch('Pump room', 'tunnels', [24, 42, 1.2, 1.2, 3.7], [21, 39]),
+];
+for (const c of CAMERAS) models.push({ m: 'cctv', x: c.x, y: c.y, z: c.z, r: Math.round(Math.atan2(c.tx - c.x, c.tz - c.z) / (Math.PI / 2) * 2) / 2, s: 1 });
+// Depot: rows of racking and containers with lanes between them
+const container = (i, j, ox, oz, y = 0, c = '') => { put('x', i, j, ox, oz, y, 2.4, 2.5, 5.4); mdl('container' + c, i, j, ox, oz, y); };
+container(3, 26, 1.4, 1.4); container(3, 31, 1.4, 1.4, 0, 'b'); container(7, 26, 1.4, 1.4, 0, 'b'); container(7, 26, 1.4, 1.4, 2.5); container(7, 31, 1.4, 1.4); container(10, 31, -1.4, 1.4, 0, 'b');
+for (const [i, j] of [[1, 27], [1, 31], [5, 29], [9, 29]]) shelf(i, j, 0, 1.4); crate(5, 25, 0.9, -0.9, 1); crate(5, 25, 0.9, -0.9, 0.8, 1); crate(9, 24, 0, -0.85, 1.1); crate(8, 29, -0.8, 0.9, 0.9); crate(11, 27, 0.85, 0.9, 1); crate(11, 27, 0.85, 0.9, 0.75, 1); barrel(2, 34, 0, 1); barrel(2, 34, 0.6, 0.95); barrel(6, 34, -0.8, 0.9); crate(13, 29, 0.95, 0, 0.8); barrel(13, 31, -1.0, 0.4);
+desk(4, 38, 0, 0.98, 2); locker(2, 36, -1.12, 0, 3, 1); chair(4, 37, 0.6, 0.9, 0); shelf(5, 36, 0.2, -1.1);
+// Tunnels
+put('x', 16, 25, 1.4, 1.4, 0, 2.2, 0.7, 2.2); mdl('well', 16, 25, 1.4, 1.4); frame(15, 26); frame(17, 26); barrel(18, 24, 0.9, -0.95); crate(23, 25, 0.2, -0.95, 0.8); barrel(24, 30, 1.0, 0.95); crate(16, 34, -0.95, 0, 0.8); barrel(21, 31, -1.0, 0.2); crate(24, 36, 0.95, 0.2, 0.8);
+put('x', 22, 41, 0, 0.95, 0, 1.7, 2.6, 1.5); mdl('boiler', 22, 41, 0, 0.95, 0, 2); put('x', 21, 39, 1.4, 1.4, 0, 4.7, 2.3, 1.8); mdl('turbine', 21, 39, 1.4, 1.4); crate(20, 42, -0.8, 0.8, 1); rock(15, 42, -0.9, 0.9, 1.2); rock(18, 38, 0.9, -0.9, 1); rock(15, 24, -0.9, -0.9, 1.2);
+for (const [i, j, ox, oz, y, k] of [[16, 39, 0.4, 0, 3.55, 1.3], [17, 41, 0, 0.5, 3.55, 1], [15, 40, 0.5, 0.4, 3.55, 0.8], [17, 24, 0, 0.3, 4.55, 1.4], [15, 27, 0.4, 0, 4.55, 1.1]]) mdl('stalactite', i, j, ox, oz, y, 0, k);
+for (const [i, j, ox, oz, k, r] of [[15, 41, -1.1, 0, 1, 1], [18, 42, 1.0, 0.9, 1.1, 2]]) mdl('crystal', i, j, ox, oz, 0, r, k);
+PIPES.push([cellX(21) + 1.1, 2.4, cellZ(26) - 1.3, cellX(21) + 1.1, 2.4, cellZ(37) + 1.3, 0.16], [cellX(24) + 1.1, 2.4, cellZ(26) - 1.3, cellX(24) + 1.1, 2.4, cellZ(37) + 1.3, 0.1], [cellX(16) - 1.1, 2.4, cellZ(28) - 1.3, cellX(16) - 1.1, 2.4, cellZ(37) + 1.3, 0.13], [cellX(1) - 1.1, 4.6, cellZ(24) - 1.2, cellX(11) + 1.3, 4.6, cellZ(24) - 1.2, 0.14]);
+
+for (const [x0, y0, z0, x1, y1, z1, r] of PIPES) props.push({ k: 'x', x0: Math.min(x0, x1) - r, x1: Math.max(x0, x1) + r, y0: Math.min(y0, y1) - r, y1: Math.max(y0, y1) + r, z0: Math.min(z0, z1) - r, z1: Math.max(z0, z1) + r });
+for (const [i, j, ox, oz] of KEY_CRATES) crate(i, j, ox, oz, 0.5);
+const hash = new Map();
+for (const b of props) {
+  for (let i = toI(b.x0 - 0.5); i <= toI(b.x1 + 0.5); i++) for (let j = toJ(b.z0 - 0.5); j <= toJ(b.z1 + 0.5); j++) {
+    const k = j * W + i;
+    if (!hash.has(k)) hash.set(k, []);
+    hash.get(k).push(b);
+  }
+}
+
+// ---------- collision
+const hitInfo = { hit: false, nx: 0, ny: 0, nz: 0 };
+function pushBox(p, r, x0, y0, z0, x1, y1, z1) {
+  const cx = p.x < x0 ? x0 : p.x > x1 ? x1 : p.x, cy = p.y < y0 ? y0 : p.y > y1 ? y1 : p.y, cz = p.z < z0 ? z0 : p.z > z1 ? z1 : p.z;
+  const dx = p.x - cx, dy = p.y - cy, dz = p.z - cz, d2 = dx * dx + dy * dy + dz * dz;
+  if (d2 >= r * r) return;
+  hitInfo.hit = true;
+  if (d2 > 1e-10) {
+    const d = Math.sqrt(d2), k = (r - d) / d;
+    p.x += dx * k; p.y += dy * k; p.z += dz * k;
+    hitInfo.nx += dx / d; hitInfo.ny += dy / d; hitInfo.nz += dz / d;
+  } else {                                  // centre is inside: leave by the nearest face
+    const f = [p.x - x0, x1 - p.x, p.y - y0, y1 - p.y, p.z - z0, z1 - p.z];
+    let m = 0; for (let i = 1; i < 6; i++) if (f[i] < f[m]) m = i;
+    if (m === 0) { p.x = x0 - r; hitInfo.nx--; } else if (m === 1) { p.x = x1 + r; hitInfo.nx++; }
+    else if (m === 2) { p.y = y0 - r; hitInfo.ny--; } else if (m === 3) { p.y = y1 + r; hitInfo.ny++; }
+    else if (m === 4) { p.z = z0 - r; hitInfo.nz--; } else { p.z = z1 + r; hitInfo.nz++; }
+  }
+}
+/** Pushes the sphere `p` (radius r) out of the mine's surfaces. `extra` is a list of moving boxes. */
+export function collide(p, r, extra) {
+  hitInfo.hit = false; hitInfo.nx = hitInfo.ny = hitInfo.nz = 0;
+  if (p.y < r) { p.y = r; hitInfo.hit = true; hitInfo.ny++; }
+  const i = toI(p.x), j = toJ(p.z);
+  for (let b = j - 1; b <= j + 1; b++) for (let a = i - 1; a <= i + 1; a++) {
+    const h = ceilAt(a, b), x0 = (a - W / 2) * CELL, z0 = (b - MID) * CELL;
+    pushBox(p, r, x0, h > 0 ? h : -50, z0, x0 + CELL, 60, z0 + CELL);
+  }
+  const list = hash.get(j * W + i);
+  if (list) for (const b of list) pushBox(p, r, b.x0, b.y0, b.z0, b.x1, b.y1, b.z1);
+  if (extra) for (const b of extra) pushBox(p, r, b.x0, b.y0, b.z0, b.x1, b.y1, b.z1);
+  return hitInfo;
+}
+
+/** Straight line through open cells and doorways? Walls and low ceilings block it; furniture does not. */
+export function los(ax, ay, az, bx, by, bz) {
+  const dx = bx - ax, dy = by - ay, dz = bz - az, n = Math.ceil(Math.hypot(dx, dz) / 0.3) || 1;
+  let pi = toI(ax), pj = toJ(az);
+  for (let s = 0; s <= n; s++) {
+    const t = s / n, x = ax + dx * t, z = az + dz * t, i = toI(x), j = toJ(z), h = ceilAt(i, j), y = ay + dy * t;
+    if (!h || y > h) return false;
+    if (i !== pi || j !== pj) {
+      if (i !== pi && j !== pj) { if ((!ceilAt(pi, j) || shut.has(edge(pi, pj, pi, j)) || shut.has(edge(pi, j, i, j))) && (!ceilAt(i, pj) || shut.has(edge(pi, pj, i, pj)) || shut.has(edge(i, pj, i, j)))) return false; }      // squeezing past a corner
+      else {
+        const e = edge(pi, pj, i, j); if (shut.has(e)) return false;
+        const d = doors.get(e);
+        if (d) { const q = d.dir === 'x' ? (d.x - ax) / (dx || 1e-9) : (d.z - az) / (dz || 1e-9), off = d.dir === 'x' ? az + dz * q - d.z : ax + dx * q - d.x; if (Math.abs(off) > GAP || ay + dy * q > LINTEL) return false; }
+      }
+      pi = i; pj = j;
+    }
+  }
+  return true;
+}
+/** Can a body of half-width w walk straight from a to b? */
+export function clear(ax, az, bx, bz, w = 0.4) {
+  const d = Math.hypot(bx - ax, bz - az) || 1, ox = -(bz - az) / d * w, oz = (bx - ax) / d * w;
+  return los(ax + ox, 1, az + oz, bx + ox, 1, bz + oz) && los(ax - ox, 1, az - oz, bx - ox, 1, bz - oz);
+}
+
+// ---------- navigation
+export const blocked = new Uint8Array(W * D);
+for (let j = 0; j < D; j++) for (let i = 0; i < W; i++) {
+  const x = cellX(i), z = cellZ(j);
+  if (!ceilAt(i, j)) blocked[j * W + i] = 1;
+  for (const b of props) if (b.y0 < 1.4 && x > b.x0 - 0.42 && x < b.x1 + 0.42 && z > b.z0 - 0.42 && z < b.z1 + 0.42) blocked[j * W + i] = 1;
+}
+export const walkable = (i, j, monster) => i >= 0 && j >= 0 && i < W && j < D && !blocked[j * W + i] && (!monster || (ceilAt(i, j) > VENT && !roomIn(i, j)?.safe && !(i === 24 && j === 10)));
+export function nearestOpen(x, z, tall) {
+  const ci = toI(x), cj = toJ(z);
+  let best = null, bd = 1e9;
+  for (let j = cj - 2; j <= cj + 2; j++) for (let i = ci - 2; i <= ci + 2; i++) {
+    if (!walkable(i, j, tall)) continue;
+    const d = (cellX(i) - x) ** 2 + (cellZ(j) - z) ** 2 + (los(x, 0.5, z, cellX(i), 0.5, cellZ(j)) ? 0 : 50);
+    if (d < bd) { bd = d; best = [i, j]; }
+  }
+  return best;
+}
+const prev = new Int16Array(W * D), queue = new Int16Array(W * D);
+/** Breadth-first path as a list of cell indexes, or null. */
+export function path(x, z, tx, tz, tall) {
+  const s = nearestOpen(x, z, tall), e = nearestOpen(tx, tz, tall);
+  if (!s || !e) return null;
+  const S = s[1] * W + s[0], E = e[1] * W + e[0];
+  prev.fill(-1); prev[S] = S;
+  let head = 0, tail = 0; queue[tail++] = S;
+  while (head < tail && prev[E] < 0) {
+    const c = queue[head++], i = c % W, j = (c / W) | 0;
+    for (const [a, b] of [[i + 1, j], [i - 1, j], [i, j + 1], [i, j - 1]]) {
+      const n = b * W + a;
+      if (walkable(a, b, tall) && prev[n] < 0 && !shut.has(edge(i, j, a, b))) { prev[n] = c; queue[tail++] = n; }
+    }
+  }
+  if (prev[E] < 0) return null;
+  const out = [];
+  for (let c = E; c !== S; c = prev[c]) out.push(c);
+  out.push(S);
+  return out.reverse();
+}
+
+// ---------- places
+const spot = (i, j, y = 0.45, ox = 0, oz = 0) => ({ x: cellX(i) + ox, y, z: cellZ(j) + oz, high: y > 2.2 });
+/** Things worth carrying home. k: 0 a bar, 1 a gem. The vault holds the best of it. */
+export const LOOT_SPOTS = [[2, 3], [6, 1, 0.1, 0.9], [4, 2], [10, 4], [15, 1], [11, 4], [19, 2], [23, 1, 0, 0.6], [2, 10], [1, 11, 0, -0.4], [22, 11], [20, 9, -0.6, 0], [4, 16], [2, 17], [6, 19, 0, 0.3], [8, 18, 0.2, 0], [13, 16], [11, 18, -0.4, 0], [23, 17], [21, 19, -0.9, 0.9], [18, 10], [5, 8]].map(([i, j, ox, oz]) => spot(i, j, 0.12, ox, oz));
+export const VAULT_SPOTS = [[17, 16], [19, 16], [18, 17], [18, 18, -0.5, 0], [18, 18, 0.6, 0]].map(([i, j, ox, oz]) => spot(i, j, 0.12, ox, oz));
+export const KEY_SPOTS = KEY_CRATES.map(([i, j, ox, oz]) => spot(i, j, 0.53, ox, oz));
+export const SPAWNS = [[11, 11], [12, 11], [13, 11], [11, 10], [13, 10], [12, 10], [14, 10], [11, 9], [13, 9], [12, 9]].map(([i, j]) => spot(i, j, 1));
+export const MONSTER_SPAWNS = [[22, 17], [4, 17], [21, 3], [3, 3]].map(([i, j]) => spot(i, j, 1.7));
+export const STILL_SPAWNS = [[9, 3], [14, 17], [2, 10], [7, 17], [19, 3]].map(([i, j]) => spot(i, j, 1.6));
+export const PATROL = [[4, 3], [12, 3], [10, 4], [20, 3], [23, 2], [2, 9], [3, 10], [22, 11], [4, 17], [7, 17], [12, 17], [14, 17], [22, 17], [5, 8], [18, 12], [12, 6], [12, 14], [6, 14], [20, 14], [6, 6], [20, 6]];
+
+/** Places a Be the Monster round can be played. Everyone starts spread about, the monster at the far end. */
+const cells = l => l.map(([i, j]) => spot(i, j, 1));
+export const ARENAS = {
+  base: { name: 'The base', patrol: PATROL, start: cells([[4, 3], [10, 4], [20, 3], [2, 9], [22, 11], [12, 17], [18, 12], [12, 6]]), monster: cells([[4, 17], [7, 17]]) },
+  depot: { name: 'The depot', patrol: [[2, 25], [6, 25], [10, 25], [2, 29], [6, 29], [10, 29], [2, 33], [6, 33], [10, 33], [13, 28], [13, 32], [3, 37], [5, 38]], start: cells([[1, 24], [6, 24], [11, 24], [1, 29], [11, 29], [13, 30], [10, 34], [6, 29]]), monster: cells([[4, 37], [2, 37]]) },
+  tunnels: { name: 'The tunnels', patrol: [[15, 25], [18, 27], [21, 28], [24, 28], [16, 30], [21, 33], [24, 33], [16, 35], [22, 40], [24, 42], [16, 40], [17, 42], [19, 30]], start: cells([[15, 25], [18, 26], [23, 25], [24, 29], [21, 29], [18, 30], [16, 31], [24, 33]]), monster: cells([[21, 41], [16, 41]]) },
+};
+/** Where staff stand when they jump to a map: inside its staff room. */
+export const STAFF_SPOTS = { base: spot(15, 11, 1), depot: spot(10, 37, 1), tunnels: spot(18, 34, 1) };
+
+// Lamps, baked into the walls by the client. f = 1: it flickers. s = 1: safe-room light, which never goes out.
+const L = (i, j, y, r, c, f = 0, o = {}) => ({ x: cellX(i) + (o.x || 0), y, z: cellZ(j), r, c, f, s: o.s || 0, tube: o.tube ?? 1, dir: o.dir || 'x' });
+const TUBE = [0.62, 0.86, 0.7], SICK = [0.5, 0.8, 0.42], RED = [1, 0.1, 0.06], WARM = [1.0, 0.93, 0.8], MOON = [0.35, 0.5, 0.85];
+export const LAMPS = [
+  L(11, 11, 3.35, 9, WARM, 0, { s: 1 }), L(13, 11, 3.35, 9, WARM, 0, { s: 1 }), L(11, 8, 3.35, 7, WARM, 0, { s: 1 }), L(13, 8, 3.35, 7, WARM, 0, { s: 1 }),
+  L(8, 11, 3.15, 8, WARM, 0, { s: 1 }), L(8, 13, 3.15, 8, [1, 0.8, 0.72], 0, { s: 1 }), L(16, 8, 3.3, 9, [1, 0.62, 0.3], 0, { s: 1, tube: 0 }),
+  L(11, 21, 3.15, 8, WARM, 0, { s: 1, x: -0.4 }), L(12, 21, 3.15, 8, WARM, 0, { s: 1, x: 0.4 }), L(11, 22, 3.15, 8, WARM, 0, { s: 1, x: -0.4 }), L(12, 22, 3.15, 8, WARM, 0, { s: 1, x: 0.4 }),
+  L(6, 6, 2.92, 6.5, TUBE, 1), L(12, 6, 2.92, 6, WARM), L(20, 6, 2.92, 6, SICK, 1), L(7, 14, 2.92, 6, SICK, 1), L(12, 14, 2.92, 6, RED), L(20, 14, 2.92, 6.5, TUBE, 1),
+  L(5, 9, 2.92, 5.5, RED, 0, { dir: 'z' }), L(18, 11, 2.92, 5.5, TUBE, 1, { dir: 'z' }), L(18, 15, 2.7, 4, [1, 0.6, 0.15], 0, { tube: 0 }),
+  L(7, 8, 3.3, 8, [1, 0.35, 0.25], 0, { s: 1, dir: 'z', x: 0.5 }), L(9, 8, 3.35, 6, [1, 0.75, 0.6], 0, { s: 1, dir: 'z' }),
+  L(16, 12, 2.95, 7, WARM, 0, { s: 1 }), L(10, 36, 2.75, 5.5, WARM, 0, { s: 1 }), L(18, 33, 2.75, 5.5, WARM, 0, { s: 1 }),
+  L(3, 25, 5.3, 11, [0.9, 0.95, 1]), L(9, 25, 5.3, 10, [0.9, 0.95, 1], 1), L(6, 29, 5.3, 11, [1, 0.72, 0.4]), L(2, 33, 5.3, 10, [0.9, 0.95, 1], 1), L(10, 33, 5.3, 10, [1, 0.72, 0.4]), L(13, 28, 2.92, 6, RED, 0, { dir: 'z' }), L(13, 32, 2.92, 5.5, TUBE, 1, { dir: 'z' }), L(4, 37, 2.92, 7, SICK, 1),
+  L(17, 25, 4.2, 9, [0.4, 0.75, 1], 0, { tube: 0 }), L(21, 25, 2.7, 6, [1, 0.62, 0.3], 0, { tube: 0 }), L(24, 28, 2.7, 6, SICK, 1, { dir: 'z' }), L(21, 32, 2.7, 6, [1, 0.62, 0.3], 1, { tube: 0 }), L(24, 34, 2.7, 5.5, RED, 0, { dir: 'z' }), L(16, 30, 2.7, 6, [1, 0.62, 0.3], 0, { tube: 0 }), L(16, 36, 2.7, 5.5, TUBE, 1, { dir: 'z' }), L(22, 39, 4, 8, RED, 1), L(24, 41, 4, 7, [0.9, 0.95, 1]), L(17, 40, 3.2, 8, [0.3, 0.6, 1], 0, { tube: 0 }),
+  L(4, 2, 3.1, 7.5, [0.8, 0.72, 0.55], 1), L(10, 2, 6.2, 12, [0.75, 0.88, 1]), L(14, 2, 6.2, 12, [0.75, 0.88, 1], 1), L(21, 2, 3.3, 7, [0.45, 0.75, 1], 0), L(23, 3, 3.3, 4.5, RED, 1),
+  L(2, 9, 3.1, 7, [0.55, 0.8, 1], 1), L(22, 11, 4.7, 9, MOON), L(20, 9, 4.7, 7, [1, 0.6, 0.25], 1), L(24, 10, 2.8, 9, MOON, 0, { tube: 0 }),
+  L(4, 17, 3.4, 8, [1, 0.62, 0.3], 0, { tube: 0 }), L(7, 18, 3.4, 8, [1, 0.62, 0.3], 1, { tube: 0 }), L(11, 17, 3.3, 6.5, SICK), L(14, 17, 3.3, 5.5, TUBE, 1), L(18, 17, 2.9, 6.5, [1, 0.9, 0.7]), L(22, 17, 4.9, 9, RED, 1),
+];
+
+// Signs and scrawls: { t: text, x, y, z, n: which way it faces, w: width, k: 'sign' | 'scrawl' | 'safe' }
+const over = (d, n, t, k = 'sign') => ({ t, x: d.x + (n === 'e' ? 0.1 : n === 'w' ? -0.1 : 0), y: 2.55, z: d.z + (n === 's' ? 0.1 : n === 'n' ? -0.1 : 0), n, w: 1.5, k });
+export const SIGNS = [
+  over(WARDROBE_DOOR, 'e', 'Cosmetics', 'safe'), over(DIG_DOOR, 'w', 'Cave', 'safe'), over(MONSTER_DOOR, 'e', 'Be the Monster', 'warn'), over(D1.barracks, 's', 'Barracks'), over(D1.turbine, 's', 'Turbine hall'), over(D1.control, 's', 'Control room'), over(D1.cold, 'e', 'Cold store'), over(D1.mine, 'n', 'Deep mine', 'warn'), over(D1.canteen, 'n', 'Canteen'), over(D1.generator, 'n', 'Generators'), over(VAULT, 'n', 'Vault: keycard', 'warn'),
+  over(D1.dockW, 'w', 'Loading dock'), over(D1.dockN, 'n', 'Loading dock'), over(D1.dockS, 's', 'Loading dock'),
+  over(SAFE_DOORS[0], 'n', 'Safe room', 'safe'), over(SAFE_DOORS[1], 's', 'Safe room', 'safe'), over(SAFE_DOORS[2], 'w', 'Safe room', 'safe'), over(SAFE_DOORS[3], 'e', 'Safe room', 'safe'),
+  over(SAFE_DOORS[0], 's', 'Not safe', 'warn'), over(SAFE_DOORS[1], 'n', 'Not safe', 'warn'), over(SAFE_DOORS[2], 'e', 'Not safe', 'warn'), over(SAFE_DOORS[3], 'w', 'Not safe', 'warn'), over(STAFF_DOORS[0], 'w', 'Staff only', 'warn'), over(STAFF_DOORS[1], 'n', 'Staff only', 'warn'), over(STAFF_DOORS[2], 'e', 'Staff only', 'warn'), over(D1.office, 'n', 'Office'), over(D1.pump1, 'n', 'Pump room'), over(D1.pump2, 'n', 'Pump room'),
+  { t: 'Reception', x: cellX(11) + 0.7, y: 2.4, z: cellZ(8) - 1.3, n: 's', w: 1.5, k: 'sign' }, { t: 'Beds', x: cellX(10) - 1.3, y: 2.15, z: cellZ(9) - 0.15, n: 'e', w: 0.9, k: 'sign' },
+  { t: 'it looks like one of us', x: cellX(16) - 1.38, y: 1.6, z: cellZ(33), n: 'e', w: 2.2, k: 'scrawl' },
+  { t: 'do not look away', x: cellX(10), y: 1.6, z: cellZ(6) + 1.38, n: 'n', w: 2.2, k: 'scrawl' }, { t: 'it can hear you talk', x: cellX(7), y: 1.5, z: cellZ(14) - 1.38, n: 's', w: 2.4, k: 'scrawl' },
+  { t: 'stay in the light', x: cellX(14) + 1.38, y: 1.7, z: cellZ(11), n: 'w', w: 2, k: 'scrawl' }, { t: 'it only moves when you blink', x: cellX(16), y: 1.6, z: cellZ(14) + 1.38, n: 'n', w: 2.4, k: 'scrawl' },
+  { t: 'we dug too far', x: cellX(5) - 1.38, y: 1.6, z: cellZ(12), n: 'e', w: 2, k: 'scrawl' },
+];

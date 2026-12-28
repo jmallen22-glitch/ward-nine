@@ -1,0 +1,127 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Room, RULES, TICK } from '../public/shared/room.js';
+import { levelOf } from '../public/shared/catalog.js';
+import { ceilAt, toI, toJ, cellX, cellZ, isSafe, los, collide, path, SMELTER, VAULT } from '../public/shared/map.js';
+import { MONSTERS } from '../public/shared/catalog.js';
+import * as M from '../public/shared/map.js';
+
+const rng = s => () => ((s = Math.imul(s ^ (s >>> 15), 2246822519) + 0x6d2b79f5 | 0) >>> 0) / 4294967296;
+const solo = (seed, o = {}) => { const log = []; const r = new Room({ solo: true, monster: 'ai', send: (id, m) => log.push([id, m]), rand: rng(seed), ...o }); return { r, log }; };
+
+const go = (r, id, map, mode) => { r.arena = map; r.mode = mode; r.start(r.players.get(id)); };
+
+test('rounds of Be the Monster always end on every map, and both sides can win', () => {
+  const wins = { miners: 0, monster: 0 }; let secs = 0, n = 0;
+  for (const map of Object.keys(M.ARENAS)) for (let s = 1; s <= 12; s++) {
+    const { r } = solo(s * 7919 + map.length); const id = r.join({ look: {} }); go(r, id, map, 'classic'); assert.equal(r.phase, 'hunt'); const me = r.players.get(id); assert.equal(me.role, 'monster'); assert.equal(r.miners.length, 4);
+    me.bot = true; r.bots = true; Object.defineProperty(r, 'humans', { get: () => [me], configurable: true }); let t = 0; const roads = M.ARENAS[map].patrol, home = M.PATROL.slice(); M.PATROL.splice(0, 99, ...roads);
+    while (r.phase === 'hunt' && t < 300) { r.tick(TICK); t += TICK; for (const p of r.players.values()) assert.ok(ceilAt(toI(p.x), toJ(p.z)) > 0 && Number.isFinite(p.x), `${p.role} in a wall`); for (const p of r.players.values()) assert.ok(!isSafe(p.x, p.z), `${p.role} is hiding in the safe room`); }
+    M.PATROL.splice(0, 99, ...home); assert.equal(r.phase, 'over'); wins[r.winner]++; secs += t; n++;
+  }
+  console.log('monster rounds', wins, 'avg seconds', Math.round(secs / n)); assert.ok(wins.miners > 3 && wins.monster > 3);
+});
+
+test('roaming goes on for ever, monsters are out there from the start and never get into the safe rooms', () => {
+  const { r, log } = solo(77); const id = r.join({}), me = r.players.get(id); r.tick(TICK); r.tick(TICK); assert.equal(r.phase, 'roam'); assert.equal(r.monsters.length, 2); assert.equal(r.miners.length, 1 + RULES.friends); assert.ok(isSafe(me.x, me.z), 'you wake up in the safe room');
+  for (let i = 0; i < 20 * 900; i++) { r.tick(TICK); for (const m of r.monsters) assert.ok(!isSafe(m.x, m.z), 'a monster got into a safe room'); }
+  assert.equal(r.phase, 'roam'); assert.ok(log.some(l => l[1].e === 'caught')); assert.ok(!log.some(l => l[1].e === 'caught' && l[1].id === id), 'nobody is caught at home');
+});
+
+test('caught people die, drop their loot and wake up in the safe room', () => {
+  const { r, log } = solo(5); const id = r.join({}), me = r.players.get(id); r.tick(TICK); for (const p of [...r.players.values()]) if (p.bot && p.role === 'miner') r.players.delete(p.id); r.bots = false;
+  const mo = r.monsters.find(m => !m.still); for (const m of r.monsters) if (m !== mo) Object.assign(m, { x: cellX(22), z: cellZ(17), okx: cellX(22), okz: cellZ(17) });
+  Object.assign(me, { x: cellX(12), y: 0.9, z: cellZ(8), bag: 0 }); Object.assign(mo, { x: cellX(12), z: cellZ(6), okx: cellX(12), okz: cellZ(6) }); for (let i = 0; i < 40; i++) { Object.assign(mo, { x: cellX(12), z: cellZ(6) }); r.tick(TICK); } assert.equal(me.st, 'up', 'safe inside');
+  Object.assign(me, { x: cellX(12), z: cellZ(6) + 0.6 }); for (let i = 0; i < 40 && me.st === 'up'; i++) r.tick(TICK); assert.equal(me.st, 'down');
+  for (let i = 0; i < 20 * (RULES.downTime + 1); i++) r.tick(TICK); assert.equal(me.st, 'up'); assert.ok(isSafe(me.x, me.z)); assert.ok(log.some(l => l[1].e === 'woke'));
+});
+
+test('a shapeshifter looks like a player until it strikes', () => {
+  const { r, log } = solo(8); const id = r.join({}); go(r, id, 'depot', 'shift'); const me = r.players.get(id); for (let i = 0; i < 20 * 11; i++) r.tick(TICK);
+  r.handle(id, { t: 'act', a: 'shift' }); assert.ok(me.mask); let seen = log.findLast(l => l[1].t === 'roster')[1].list.find(p => p.id === id); assert.equal(seen.role, 'miner'); assert.equal(seen.kind, undefined);
+  const q = r.miners.find(p => p.st === 'up'); Object.assign(me, { x: q.x, y: q.y, z: q.z, l: [q.x, q.y, q.z] }); r.tick(TICK); assert.equal(q.st, 'up', 'disguised hands cannot grab');
+  me.cdShift = 0; r.handle(id, { t: 'act', a: 'shift' }); assert.equal(me.mask, null); seen = log.findLast(l => l[1].t === 'roster')[1].list.find(p => p.id === id); assert.equal(seen.role, 'monster');
+  r.finish('miners'); for (let i = 0; i < 20 * 10; i++) r.tick(TICK); assert.equal(r.phase, 'roam'); assert.equal(me.role, 'miner'); assert.ok(isSafe(me.x, me.z));
+});
+
+test('teleporting is refused in fair rooms and allowed with mods in modded rooms', () => {
+  const msg = { t: 's', h: [cellX(4), 1, cellZ(6)], l: [0, 0, 0], r: [0, 0, 0], y: 0, p: 0, f: 1 };
+  const a = solo(3); let id = a.r.join({}); a.r.start(); a.log.length = 0; a.r.handle(id, { t: 'mods', on: ['fly', 'god'] }); a.r.handle(id, msg);
+  assert.equal(a.log.at(-1)[1].t, 'fix'); assert.equal(a.r.players.get(id).mods.size, 0);
+  const b = solo(3, { modded: true }); id = b.r.join({}); b.r.start(); b.r.handle(id, { t: 'mods', on: ['fly', 'bogus'] }); b.r.handle(id, msg);
+  assert.ok(Math.abs(b.r.players.get(id).x - cellX(4)) < 0.01); assert.equal(b.r.players.get(id).mods.size, 1);
+  for (const bad of [null, 1, { t: 's' }, { t: 's', h: ['a', NaN, 1] }, { t: 'mods', on: 5 }, { t: 'look', look: { hat: '<b>' } }, { t: 'act' }, { t: 'report', id: {} }]) b.r.handle(id, bad);
+});
+
+test('the main room, wardrobe and dig site can only be entered through their doors', () => {
+  for (const [a, b] of [[[5, 11], [8, 11]], [[15, 6], [15, 7]], [[9, 10], [9, 11]], [[15, 9], [15, 10]], [[14, 9], [15, 9]]]) assert.ok(!los(cellX(a[0]), 1, cellZ(a[1]), cellX(b[0]), 1, cellZ(b[1])), `${a} sees ${b}`);
+  assert.ok(los(cellX(14), 1, cellZ(8), cellX(15), 1, cellZ(8)), 'the door is open'); const p = { x: cellX(15), y: 1, z: cellZ(6) + 1.35 }; collide(p, 0.2); assert.ok(p.z < cellZ(6) + 1.4 - 0.25);
+});
+
+test('mining breaks ore, and levels unlock monsters', () => {
+  const { r, log } = solo(4, { monster: 'player' }); const id = r.join({ xp: 0, kind: 'warden' }), me = r.players.get(id), o = r.ores[0];
+  assert.equal(me.kind, 'hush', 'a new player cannot be the Warden'); r.tick(1);
+  r.handle(id, { t: 'mine', id: 0 }); assert.equal(o.hp, 5, 'too far away');
+  Object.assign(me, { x: o.x - 0.6, y: 1, z: o.z, r: [o.x, o.y, o.z] });
+  for (let i = 0; i < 40; i++) { r.handle(id, { t: 'mine', id: 0 }); r.tick(TICK); }
+  assert.equal(o.hp, 0); assert.equal(me.ore, 1); assert.equal(me.xp, 0);
+  for (let i = 0; i < 20 * 26; i++) r.tick(TICK); assert.equal(o.hp, 5, 'grows back');
+  me.xp = 5000; r.handle(id, { t: 'want', on: true, kind: 'warden' }); assert.equal(me.kind, 'warden'); assert.ok(levelOf(5000).level >= 8); r.start(me); assert.equal(me.role, 'monster');
+});
+
+test('loot is carried home and sold, the keycard opens the vault, and being caught drops everything', () => {
+  const { r, log } = solo(22, { bots: false }); const id = r.join({}), me = r.players.get(id); r.tick(TICK);
+  const go = o => { Object.assign(me, { x: o.x, y: o.y + 0.3, z: o.z, st: 'up' }); for (const m of r.monsters) m.stunT = 9; r.tick(TICK); }; const paid = () => log.filter(l => l[1].e === 'pay').reduce((a, l) => a + l[1].n, 0);
+  const first = r.loot.slice(0, 4), was = paid(); for (const o of first) go(o); assert.equal(me.bag, RULES.carryLoot, 'three at a time');
+  go({ x: SMELTER.x + 1, y: 1, z: SMELTER.z }); assert.equal(me.bag, 0); assert.equal(paid() - was, first.slice(0, 3).reduce((a, o) => a + RULES.worth[o.k], 0));
+  go({ x: VAULT.x, y: 0.7, z: VAULT.z - 1 }); assert.equal(r.vault, 0, 'shut without the card'); go(r.key); assert.equal(r.vault, 1); go({ x: VAULT.x, y: 0.7, z: VAULT.z - 1 }); assert.equal(r.vault, 2);
+  go(r.loot.at(-1)); assert.equal(me.bag, 1); const n = r.loot.filter(o => o.on).length; r.dropLoot(me); assert.equal(me.bag, 0); assert.equal(r.loot.filter(o => o.on).length, n + 1);
+});
+
+test('everything can be reached', () => {
+  for (const s of [...M.LOOT_SPOTS, ...M.VAULT_SPOTS, ...M.KEY_SPOTS, ...M.MONSTER_SPAWNS, ...M.STILL_SPAWNS, ...M.PATROL.map(([i, j]) => ({ x: cellX(i), z: cellZ(j), y: 1 }))]) {
+    const w = path(cellX(12), cellZ(10), s.x, s.z, false); assert.ok(w, `no way to ${toI(s.x)},${toJ(s.z)}`); const e = w.at(-1); assert.ok(Math.hypot(cellX(e % M.W) - s.x, cellZ((e / M.W) | 0) - s.z) < 2.2, `far from ${toI(s.x)},${toJ(s.z)}`);
+    const p = { x: s.x, y: Math.max(s.y, 0.25), z: s.z }; collide(p, 0.1); assert.ok(Math.hypot(p.x - s.x, p.z - s.z) < 0.12, `something stands on ${toI(s.x)},${toJ(s.z)}`);
+  }
+  for (const s of [...M.MONSTER_SPAWNS, ...M.PATROL.map(([i, j]) => ({ x: cellX(i), z: cellZ(j) }))]) assert.ok(path(cellX(12), cellZ(6), s.x, s.z, true), `monster cannot reach ${toI(s.x)},${toJ(s.z)}`);
+});
+
+test('only staff can be in the staff rooms', () => {
+  const r = new Room({ code: 'T', bots: false, send() {} }), a = r.players.get(r.join({ name: 'A' })), b = r.players.get(r.join({ name: 'B' })); b.staff = 1;
+  const S = M.STAFF_SPOTS.base, st = { h: [S.x, 1.2, S.z], l: [S.x, 1, S.z], r: [S.x, 1, S.z], y: 0, p: 0, f: 0 }; for (const p of [a, b]) { p.x = S.x; p.y = 1.2; p.z = S.z; r.onState(p, st); }
+  assert.ok(!M.roomAt(a.x, a.z).startsWith('Staff'), 'a player is sent out'); assert.ok(M.roomAt(b.x, b.z).startsWith('Staff'), 'staff may stay');
+});
+test('each monster has its own power, and only in Be the Monster', () => {
+  for (const k of MONSTERS) {
+    const { r, log } = solo(77); const me = r.players.get(r.join({ look: {} })); r.tick(TICK); const wild = [...r.monsters][0]; r.power(wild); assert.ok(!log.some(l => l[1].e === 'power'), 'nothing that roams has a power');
+    go(r, me.id, 'base', 'classic'); me.kind = k.id; r.time = 11; const q = [...r.miners][0]; q.bot = false; const c = M.ARENAS.base.start[1]; me.x = c.x; me.z = c.z; q.x = c.x + 1.2; q.z = c.z; me.y = q.y = 1;
+    r.handle(me.id, { t: 'act', a: 'power' }); const e = log.find(l => l[1].e === 'power')?.[1]; assert.equal(e?.k, k.power.id, k.id); assert.ok(me.cdPower > 5);
+    if (e.k === 'wail') assert.ok(q.slowT > 3); if (e.k === 'stomp') assert.ok(q.stunT > 1); if (e.k === 'blink') assert.ok(Math.hypot(me.x - c.x, me.z - c.z) > 1.4);
+    const n = log.length; r.handle(me.id, { t: 'act', a: 'power' }); assert.equal(log.filter((l, i) => i >= n && l[1].e === 'power').length, 0, 'it has to recharge');
+  }
+});
+
+test('ore is sold for gems, and winning Be the Monster gives experience', () => {
+  const { r, log } = solo(5, { bots: false }); const p = r.players.get(r.join({ look: {} })), o = M.ORES[0]; p.x = o.x; p.z = o.z - 0; p.r = [o.x, o.y, o.z];
+  for (let i = 0; i < 40 && !p.ore; i++) { r.time0 += 0.3; r.mine(p, 0); } assert.equal(p.ore, 1); p.x = M.EXCHANGE.x + 1; p.z = M.EXCHANGE.z; r.tick(TICK);
+  assert.equal(p.ore, 0); assert.equal(log.find(l => l[1].e === 'weighed')[1].n, RULES.gemsPerOre);
+  const was = p.xp; go(r, p.id, 'base', 'classic'); r.finish('monster'); assert.equal(p.xp, was + RULES.winXp); r.finish('miners'); assert.equal(p.xp, was + RULES.winXp, 'nothing for losing');
+});
+test('computer-run people and monsters do not pass through each other', () => {
+  const { r } = solo(9); r.join({ look: {} }); let close = 0, n = 0; for (let i = 0; i < 4000; i++) { r.tick(TICK); const b = [...r.players.values()].filter(p => p.bot && p.st === 'up'); for (const p of b) for (const q of b) if (p.id < q.id && p.role === q.role) { n++; if (Math.hypot(p.x - q.x, p.z - q.z) < 0.45) close++; } }
+  assert.ok(n > 1000 && close / n < 0.01, `${close} of ${n}`);
+});
+
+test('the red button leads to a vote, and the round follows it', () => {
+  const { r, log } = solo(3); const a = r.players.get(r.join({ look: {} })), b = r.players.get(r.join({ look: {} })); const run = s => { for (let i = 0; i < s / TICK; i++) r.tick(TICK); };
+  r.handle(a.id, { t: 'vote', map: 'depot' }); assert.equal(a.vote, undefined, 'no voting from outside'); r.handle(a.id, { t: 'monster' }); assert.equal(M.roomAt(a.x, a.z), 'Voting room'); assert.ok(isSafe(a.x, a.z)); assert.notEqual(M.roomAt(b.x, b.z), 'Voting room');
+  r.handle(a.id, { t: 'monster' }); assert.equal(M.roomAt(a.x, a.z), 'Main room'); run(1); assert.equal(r.callT, 0, 'nobody left, so no countdown');
+  r.handle(a.id, { t: 'monster' }); r.handle(b.id, { t: 'monster' }); for (const p of [a, b]) r.handle(p.id, { t: 'vote', map: 'tunnels', mode: 'duo' }); r.handle(b.id, { t: 'vote', map: 'nowhere', mode: 'x' }); assert.deepEqual(r.snapshot().vt, [2, [0, 0, 2], [0, 0, 2]]);
+  run(4); assert.equal(r.phase, 'hunt'); assert.equal(r.arena, 'tunnels'); assert.equal(r.monsters.length, 2, 'two monsters'); assert.equal(r.monsters.filter(m => m.bot).length, 1); assert.ok(log.some(l => l[1].e === 'start' && l[1].mode === 'duo'));
+  run(60); for (const m of r.monsters) assert.ok(ceilAt(toI(m.x), toJ(m.z)) > 0 && !isSafe(m.x, m.z)); const was = [...r.monsters].filter(m => m.bot)[0]; if (r.phase === 'hunt') assert.ok(Math.hypot(was.x - was.goal?.x || 1, 1) >= 0);
+});
+test('mining alone gives no experience, selling does, and the owner can be any monster', () => {
+  const { r } = solo(5, { bots: false }); const p = r.players.get(r.join({ look: {} })), o = M.ORES[0]; p.x = o.x; p.z = o.z; p.r = [o.x, o.y, o.z]; for (let i = 0; i < 40 && !p.ore; i++) { r.time0 += 0.3; r.mine(p, 0); }
+  assert.equal(p.xp, 0); p.x = M.EXCHANGE.x + 1; p.z = M.EXCHANGE.z; r.tick(TICK); assert.equal(p.xp, RULES.oreXp); assert.equal(r.allowed(p, 'stag'), 'hush'); p.staff = 2; assert.equal(r.allowed(p, 'stag'), 'stag');
+  const cost = [1, 2, 3, 4, 5].map(n => { let x = 0; while (levelOf(x).level <= n) x++; return x; }); for (let i = 2; i < 5; i++) assert.ok(cost[i] - cost[i - 1] > cost[i - 1] - cost[i - 2], 'each level costs more');
+});

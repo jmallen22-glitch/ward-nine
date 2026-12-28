@@ -1,0 +1,116 @@
+// Everything players can wear and every mod, used by the client and the server.
+export const COSMETICS = {
+  hat: [
+    { id: 'none', name: 'Just the lamp', price: 0 },
+    { id: 'cone', name: 'Road cone', price: 60 },
+    { id: 'party', name: 'Party hat', price: 80 },
+    { id: 'bucket', name: 'Bucket', price: 90 },
+    { id: 'antlers', name: 'Antlers', price: 140 },
+    { id: 'tophat', name: 'Top hat', price: 160 },
+    { id: 'candles', name: 'Candle ring', price: 120, gems: true },
+    { id: 'crown', name: 'Crown', price: 240, gems: true },
+  ],
+  face: [
+    { id: 'none', name: 'Plain', price: 0 },
+    { id: 'goggles', name: 'Goggles', price: 50 },
+    { id: 'tache', name: 'Moustache', price: 70 },
+    { id: 'shades', name: 'Shades', price: 110 },
+    { id: 'respirator', name: 'Respirator', price: 150 },
+    { id: 'beard', name: 'Beard', price: 180 },
+  ],
+  suit: [
+    { id: 'clay', name: 'Rust', price: 0, color: 0x9a4f30 },
+    { id: 'slate', name: 'Slate', price: 0, color: 0x566270 },
+    { id: 'moss', name: 'Moss', price: 40, color: 0x6f8a3c },
+    { id: 'plum', name: 'Plum', price: 40, color: 0x834a78 },
+    { id: 'mustard', name: 'Mustard', price: 40, color: 0xd9a02e },
+    { id: 'chalk', name: 'Chalk', price: 90, color: 0xdcd6c8 },
+    { id: 'soot', name: 'Silverback', price: 90, color: 0x34343a },
+    { id: 'pink', name: 'Hot pink', price: 120, color: 0xf0549a },
+  ],
+  lamp: [
+    { id: 'warm', name: 'Tungsten', price: 0, color: 0xffd9a0 },
+    { id: 'white', name: 'Halogen', price: 30, color: 0xf4f7ff },
+    { id: 'green', name: 'Toxic', price: 70, color: 0x9dff8a },
+    { id: 'blue', name: 'Ice', price: 70, color: 0x86c8ff },
+    { id: 'violet', name: 'Blacklight', price: 60, gems: true, color: 0xb98aff },
+    { id: 'red', name: 'Darkroom', price: 60, gems: true, color: 0xff6a5c },
+  ],
+  skin: [
+    { id: 'ember', name: 'Ember', price: 0, color: 0x3a3230, glow: 0xff7a1f },
+    { id: 'bone', name: 'Bone', price: 80, gems: true, color: 0xcfc4ad, glow: 0xff2d1a },
+    { id: 'rime', name: 'Rime', price: 120, gems: true, color: 0x7d9bab, glow: 0x7fe9ff },
+    { id: 'gilt', name: 'Gilt', price: 200, gems: true, color: 0xc7962f, glow: 0xfff0a0 },
+  ],
+};
+export const SLOT_NAMES = { hat: 'Hats', face: 'Face', suit: 'Fur', lamp: 'Lamp', skin: 'Monster skin' };
+export const DEFAULT_LOOK = { hat: 'none', face: 'none', suit: 'slate', lamp: 'warm', skin: 'ember' };
+
+export function item(slot, id) {
+  return COSMETICS[slot].find(i => i.id === id) || COSMETICS[slot][0];
+}
+export function cleanLook(look) {
+  const out = {};
+  for (const slot in COSMETICS) out[slot] = item(slot, look && look[slot]).id;
+  out.col = look && /^[0-9]{3}$/.test(look.col) ? look.col : '643';       // fur colour: red, green, blue, 0 to 9 each
+  return out;
+}
+export function randomLook(rand = Math.random) {
+  const out = {};
+  for (const slot in COSMETICS) out[slot] = COSMETICS[slot][Math.floor(rand() * COSMETICS[slot].length)].id;
+  out.col = Array.from({ length: 3 }, () => Math.floor(rand() * 10)).join('');
+  return out;
+}
+
+// Three mod menus, each bought once with real money. `sku` is the matching add-on in Meta's Developer Dashboard,
+// which is also where the price is set.
+export const PACKS = [
+  { id: 'basic', name: 'Basic menu', sku: 'mod_menu_basic', line: 'Silly stuff and easy movement' },
+  { id: 'plus', name: 'Plus menu', sku: 'mod_menu_plus', line: 'Fly, platforms, see through walls' },
+  { id: 'max', name: 'Max menu', sku: 'mod_menu_max', line: 'Bend the whole base' },
+];
+// `host: true` mods change the whole room, so only the room's host may use them.
+export const MODS = [
+  { id: 'speed', pack: 'basic', name: 'Speed boost', tip: 'Launch twice as hard' },
+  { id: 'lowgrav', pack: 'basic', name: 'Low gravity', tip: 'Moon base' },
+  { id: 'bighead', pack: 'basic', name: 'Big head', tip: 'Very big' },
+  { id: 'rainbow', pack: 'basic', name: 'Rainbow fur', tip: 'Cycles colours' },
+  { id: 'tiny', pack: 'basic', name: 'Tiny', tip: 'Half size' },
+  { id: 'bright', pack: 'basic', name: 'Full bright', tip: 'Where is the fun' },
+  { id: 'fly', pack: 'plus', name: 'Fly', tip: 'Hold A (VR) or F' },
+  { id: 'arms', pack: 'plus', name: 'Long arms', tip: 'Double reach' },
+  { id: 'plats', pack: 'plus', name: 'Platforms', tip: 'Grip, or hold E' },
+  { id: 'esp', pack: 'plus', name: 'See through walls', tip: 'Marks everyone' },
+  { id: 'giant', pack: 'plus', name: 'Giant', tip: 'Fills a corridor' },
+  { id: 'quiet', pack: 'plus', name: 'Silent', tip: 'Monsters cannot hear you' },
+  { id: 'noclip', pack: 'max', name: 'Noclip', tip: 'Walk through walls' },
+  { id: 'god', pack: 'max', name: 'Untouchable', tip: 'Cannot be caught' },
+  { id: 'freeze', pack: 'max', name: 'Freeze monsters', tip: 'Host only', host: true },
+  { id: 'disco', pack: 'max', name: 'Disco base', tip: 'Host only', host: true },
+];
+export const MOD_IDS = new Set(MODS.map(m => m.id));
+
+// Generated names only: nothing to type in a headset and nothing to moderate.
+const A = ['Dusty', 'Quiet', 'Lucky', 'Rusty', 'Brisk', 'Grim', 'Sooty', 'Wobbly', 'Nervous', 'Bold', 'Sleepy', 'Crooked', 'Gritty', 'Hasty', 'Mild', 'Salty'];
+const B = ['Mole', 'Pick', 'Lantern', 'Canary', 'Boot', 'Shovel', 'Badger', 'Pebble', 'Kettle', 'Cricket', 'Bolt', 'Ferret', 'Anvil', 'Newt', 'Bucket', 'Cinder'];
+export function makeName(rand = Math.random) {
+  return A[Math.floor(rand() * A.length)] + B[Math.floor(rand() * B.length)] + Math.floor(10 + rand() * 90);
+}
+export const cleanName = n => (typeof n === 'string' && new RegExp(`^(${A.join('|')})(${B.join('|')})[1-9][0-9]$`).test(n) ? n : makeName());
+
+/** Private codes: three to eight letters or digits, chosen by the players. */
+export const cleanCode = c => { const s = String(c ?? '').toUpperCase().replace(/[^A-Z0-9]/g, ''); return s.length >= 3 && s.length <= 8 ? s : null; };
+
+// Monsters you unlock by mining. `level` is what you need to play as one.
+export const MONSTERS = [
+  { id: 'hush', name: 'The Hush', level: 1, line: 'Hears you run. Can vanish', speed: 1, reach: 1, shriek: 14, power: { id: 'vanish', name: 'Vanish', tip: 'Nobody can see you for 5 seconds', every: 22, lasts: 5 } },
+  { id: 'patient', name: 'The Patient', level: 4, line: 'Makes no sound. Can blink', speed: 1.12, reach: 1, shriek: 20, power: { id: 'blink', name: 'Blink', tip: 'Jump 8 metres in the way you are facing', every: 12, lasts: 0.3 } },
+  { id: 'warden', name: 'The Warden', level: 8, line: 'Very long reach. Can charge', speed: 0.94, reach: 1.35, shriek: 16, power: { id: 'charge', name: 'Charge', tip: 'Double speed for 3 seconds', every: 16, lasts: 3 } },
+  { id: 'choir', name: 'The Choir', level: 12, line: 'Shrieks twice as often. Can wail', speed: 0.98, reach: 1.05, shriek: 7, power: { id: 'wail', name: 'Wail', tip: 'Slows everybody near you for 4 seconds', every: 20, lasts: 1 } },
+  { id: 'stag', name: 'The Stag', level: 16, line: 'The fastest thing in the base. Can stomp', speed: 1.18, reach: 1.15, shriek: 18, power: { id: 'stomp', name: 'Stomp', tip: 'Freezes everybody close to you for a moment', every: 20, lasts: 0.6 } },
+];
+/** Ways to play Be the Monster. */
+export const MODES = ['classic', 'shift', 'duo'];
+export const monster = id => MONSTERS.find(m => m.id === id) || MONSTERS[0];
+/** Experience needed to go from one level to the next grows a little each time. */
+export const levelOf = xp => { let l = 1, need = 60; xp = Math.max(0, xp | 0); while (xp >= need && l < 50) { xp -= need; l++; need = Math.round(need * 1.25); } return { level: l, into: xp, need }; };

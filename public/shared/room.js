@@ -1,0 +1,504 @@
+// One room. Most of the time people roam the base for loot while the monsters roam for them ('roam').
+// Somebody can also start a round of Be the Monster ('hunt') on one of three maps. Runs on the server; solo play in Unity has a C# copy.
+import * as M from './map.js';
+import { cleanLook, cleanName, makeName, randomLook, MODS, MOD_IDS, MONSTERS, monster, levelOf, MODES } from './catalog.js';
+
+export const RULES = {
+  hunt: 180, results: 9, downTime: 6, reviveTime: 1.2, headStart: 10, callHunt: 25, voted: 3, huntGap: 60,
+  shriekEvery: 14, oreHits: 5, oreBack: 25, oreXp: 8, maxHumans: 20, oreBag: 20, gemsPerOre: 4, winXp: 60, liveXp: 40,
+  loot: 12, carryLoot: 3, worth: [15, 40], lootBack: 40, vaultBack: 240, friends: 2,
+};
+export const TICK = 1 / 20;
+const HOST_MODS = new Set(MODS.filter(m => m.host).map(m => m.id));
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+const r2 = n => Math.round(n * 100) / 100;
+const vec = (a, lim) => Array.isArray(a) && a.length === 3 && a.every(n => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) < lim);
+
+export class Room {
+  /** send(playerId | null, message): null means everyone in the room. */
+  constructor({ code = 'SOLO', modded = false, priv = false, solo = false, monster = 'player', bots = true, send, rand = Math.random }) {
+    Object.assign(this, { code, modded, priv, solo, bots, send, rand });
+    this.monsterMode = monster;              // 'player' or 'ai'
+    this.players = new Map();
+    this.nextId = 1; this.host = 0;
+    this.phase = 'roam'; this.clock = 0; this.time = 0; this.time0 = 0; this.arena = 'base'; this.mode = 'classic'; this.callT = 0; this.nextHunt = 0;
+    this.winner = ''; this.ores = M.ORES.map((o, id) => ({ ...o, id, hp: RULES.oreHits, back: 0 }));
+    this.loot = []; this.layLoot();
+    this.roomMods = new Set();
+  }
+  get humans() { return [...this.players.values()].filter(p => !p.bot); }
+  get monster() { return [...this.players.values()].find(p => p.role === 'monster' && !p.still); }
+  get monsters() { return [...this.players.values()].filter(p => p.role === 'monster'); }
+  /** The safe room's doors stand open, except during a round of Be the Monster, when there is nowhere to hide. */
+  get doorsOpen() { return this.phase !== 'hunt'; }
+  get miners() { return [...this.players.values()].filter(p => p.role === 'miner'); }
+
+  // ---------- people
+  get shift() { return this.mode === 'shift'; }
+  make(o) {
+    const p = {
+      id: this.nextId++, name: '', look: null, bot: false, role: 'miner', st: 'up', x: 0, y: 1, z: 0, yaw: 0, pitch: 0,
+      l: [0, 0, 0], r: [0, 0, 0], f: 1, bag: 0, staff: 0, hidden: false, mask: null, cdShift: 0, downT: 0, revT: 0, stunT: 0, want: false,
+      xp: 0, mods: new Set(), reports: new Set(), budget: 4, cdShriek: 0, cdGrab: 0, seenAt: 0, ...o,
+    };
+    this.players.set(p.id, p);
+    return p;
+  }
+  join({ name, look, want, kind, xp }) {
+    const p = this.make({ name: cleanName(name), look: cleanLook(look), want: !!want, xp: Math.max(0, Math.min(1e7, xp | 0)) }); p.kind = this.allowed(p, kind);
+    if (!this.host) this.host = p.id;
+    this.spawnAt(p, this.pick(M.SPAWNS)); if (this.phase === 'hunt') p.st = 'out';           // arrived mid-round: watch until it ends
+    this.send(p.id, { t: 'joined', id: p.id, code: this.code, modded: this.modded, solo: this.solo, priv: this.priv });
+    this.send(p.id, { t: 'fix', p: [p.x, p.y, p.z], yaw: p.yaw }); this.showLoot(p.id);
+    this.roster();
+    return p.id;
+  }
+  /** The monster someone asked for, if their mining level allows it. */
+  allowed(p, kind) { const m = monster(kind); return p.staff === 2 || m.level <= levelOf(p.xp).level ? m.id : 'hush'; }
+  leave(id) {
+    const p = this.players.get(id);
+    if (!p) return;
+    this.dropLoot(p); this.players.delete(id);
+    if (this.host === id) this.host = this.humans[0]?.id || 0;
+    if (this.phase === 'hunt' && p.role === 'monster' && !this.monsters.some(q => !q.bot)) this.finish('miners');
+    this.roster();
+  }
+  roster() {
+    this.send(null, { t: 'roster', host: this.host, monsterMode: this.monsterMode, bots: this.bots, roomMods: [...this.roomMods],
+      list: [...this.players.values()].filter(p => !p.hidden).map(p => ({ id: p.id, name: p.mask?.name ?? p.name, look: p.mask?.look ?? p.look, bot: p.bot, role: p.mask ? 'miner' : p.role, still: p.still || undefined, kind: p.role === 'monster' && !p.mask ? (p.still ? 'patient' : p.kind || 'hush') : undefined, lv: p.staff === 2 && !p.mask ? 50 : levelOf(p.xp).level, staff: p.staff && !p.mask || undefined, mods: [...p.mods] })) });
+  }
+  pick(a) { return a[Math.floor(this.rand() * a.length)]; }
+  spawnAt(p, s) {
+    p.x = s.x; p.y = s.y; p.z = s.z; p.yaw = Math.atan2(p.x, p.z); p.pitch = 0; p.budget = 6; p.path = null; p.mode = ''; p.goal = null; p.moved = 0;
+    this.restHands(p);
+    if (!p.bot) this.send(p.id, { t: 'fix', p: [p.x, p.y, p.z], yaw: p.yaw });
+  }
+  restHands(p) { p.l = [p.x - 0.3, Math.max(0.1, p.y - 0.6), p.z]; p.r = [p.x + 0.3, Math.max(0.1, p.y - 0.6), p.z]; }
+
+  // ---------- messages from a player
+  handle(id, m) {
+    const p = this.players.get(id);
+    if (!p || !m || typeof m !== 'object') return;
+    if (m.t === 's') return this.onState(p, m);
+    if (m.t === 'act') return this.onAct(p, m);
+    if (m.t === 'look') { p.look = cleanLook(m.look); return this.roster(); }
+    if (m.t === 'report') return this.report(p, m.id);
+    if (m.t === 'want') { p.want = !!m.on; if (m.kind) p.kind = this.allowed(p, m.kind); return; }
+    if (m.t === 'name') { p.name = cleanName(m.name); return this.roster(); }
+    if (m.t === 'mine') return this.mine(p, m.id);
+    if (m.t === 'mods') {
+      if (!(this.modded || p.staff) || !Array.isArray(m.on)) return;
+      const on = m.on.filter(x => MOD_IDS.has(x));
+      p.mods = new Set(on.filter(x => !HOST_MODS.has(x)));
+      if (id === this.host || p.staff) this.roomMods = new Set(on.filter(x => HOST_MODS.has(x)));
+      return this.roster();
+    }
+    if (m.t === 'monster') return this.askMonster(p, m);
+    if (m.t === 'vote') return this.onVote(p, m);
+    if (m.t === 'staff' && p.staff) return this.onStaff(p, m);
+    if (m.t === 'host' && id === this.host && (this.priv || this.solo)) { if (m.k === 'bots') this.bots = !!m.v; this.roster(); }
+  }
+  /** The big red button. It takes you to the voting room, where whoever is there picks the map and the mode. Pressing it again brings you back. */
+  askMonster(p, m) {
+    if (this.phase !== 'roam') return; if (p.lobby || m.off) return this.leaveVote(p);
+    p.lobby = p.want = true; p.vote = {}; this.spawnAt(p, this.pick(M.VOTE.spawns));
+    if (!this.callT) { this.callT = Math.max(RULES.callHunt, this.nextHunt - this.time0); this.ev({ e: 'soon', s: Math.ceil(this.callT), by: p.name, id: p.id }); }
+  }
+  leaveVote(p) { if (!p.lobby) return; p.lobby = p.want = false; p.vote = null; this.spawnAt(p, this.pick(M.SPAWNS)); }
+  onVote(p, m) { if (!p.lobby) return; if (Object.hasOwn(M.ARENAS, m.map)) p.vote.map = m.map; if (MODES.includes(m.mode)) p.vote.mode = m.mode; }
+  /** Votes so far: [people here, votes for each map, votes for each mode]. */
+  tally() { const l = this.phase === 'roam' ? this.humans.filter(p => p.lobby) : []; return l.length ? [l.length, Object.keys(M.ARENAS).map(k => l.filter(p => p.vote.map === k).length), MODES.map(k => l.filter(p => p.vote.mode === k).length)] : 0; }
+  tickVote(dt) {
+    const l = this.humans.filter(p => p.lobby); if (!l.length) { this.callT = 0; return; }
+    if (l.every(p => p.vote.map && p.vote.mode) && this.time0 >= this.nextHunt) this.callT = Math.min(this.callT, RULES.voted);
+    if ((this.callT -= dt) > 0) return; this.callT = 0;
+    const win = (keys, n) => { const top = Math.max(...n); return this.pick(keys.filter((_, i) => n[i] === top)); }, [, a, b] = this.tally();       // a tie, or no votes, is decided by luck
+    this.arena = win(Object.keys(M.ARENAS), a); this.mode = Math.max(...b) ? win(MODES, b) : 'classic'; this.start(this.pick(l));
+  }
+  /** Staff tools. The server decides who is staff: see server.js. */
+  onStaff(p, m) {
+    const q = this.players.get(m.id), a = m.a;
+    if (a === 'hide') { p.hidden = !!m.on; return this.roster(); }
+    if (a === 'jump' && Object.hasOwn(M.STAFF_SPOTS, m.map)) return this.spawnAt(p, M.STAFF_SPOTS[m.map]);
+    if (a === 'goto' && q) return this.spawnAt(p, { x: q.x, y: q.y, z: q.z });
+    if (a === 'bring' && q && !q.staff && M.roomAt(p.x, p.z).startsWith('Staff')) return this.send(p.id, { t: 'ev', e: 'say', s: 'Step out of the staff room first. Players cannot go in' });
+    if (a === 'bring' && q && !q.staff) return this.spawnAt(q, { x: p.x, y: p.y, z: p.z });
+    if (a === 'start' && this.phase === 'roam') { this.arena = Object.hasOwn(M.ARENAS, m.map) ? m.map : 'base'; this.mode = MODES.includes(m.mode) ? m.mode : 'classic'; return this.start(q && !q.bot && !q.staff ? q : this.pick(this.humans.filter(h => !h.staff)) || p); }
+    if (a === 'stop' && this.phase === 'hunt') return this.finish('miners');
+    if (a === 'siren') return this.ev({ e: 'siren', by: p.name });
+    if (a === 'freeze') { this.roomMods.has('freeze') ? this.roomMods.delete('freeze') : this.roomMods.add('freeze'); return this.roster(); }
+    if ((a === 'promote' || a === 'demote') && p.staff === 2 && q && !q.bot && q !== p) return this.onModerate?.(p, q, a);
+    if ((a === 'bans' || a === 'unban') && p.staff === 2) return this.onBans?.(p, a, m.k);
+    if (a === 'vault') { this.vault = 2; this.vaultT = RULES.vaultBack; return this.showLoot(); }
+    if (['kick', 'ban', 'mute'].includes(a) && q && !q.bot && (!q.staff || p.staff > q.staff)) { if (a === 'ban') this.ev({ e: 'banned', id: q.id, p: [r2(q.x), r2(q.y), r2(q.z)] }); this.onModerate?.(p, q, a, m.mins); }
+  }
+  /** Two different people, and at least half of those present, reporting someone removes them. The server decides what that means. */
+  report(by, id) {
+    const p = this.players.get(id);
+    if (!p || p.bot || p === by) return;
+    p.reports.add(by.id);
+    const others = this.humans.filter(q => q !== p), n = others.filter(q => p.reports.has(q.id)).length;
+    this.onReport?.(p, by, n >= 2 && n * 2 >= others.length);
+  }
+  /** One blow of the pickaxe. Five break a lump of ore, and it grows back. */
+  mine(p, id) {
+    const o = this.ores[id]; if (!o || o.hp <= 0 || p.st !== 'up' || this.time0 - (p.swung || -9) < 0.22) return;
+    const near = h => Math.hypot(h[0] - o.x, h[1] - o.y, h[2] - o.z) < 1.9; if (!near(p.r) && !near(p.l)) return;
+    p.swung = this.time0; o.hp--; if (p.role === 'miner') p.noise = Math.max(p.noise || 0, 0.8);     // out on the ward, everyone hears it
+    if (o.hp <= 0) { o.back = RULES.oreBack; p.ore = Math.min(RULES.oreBag, (p.ore || 0) + (o.rich ? 3 : 1)); }
+    this.ev({ e: 'mine', id: p.id, o: id, hp: o.hp });
+  }
+  /** Mined ore is weighed at the exchange in the cave. It pays gems, and it is the only thing in the base that gives experience. */
+  weigh(p) { if (!(p.ore > 0) || p.st !== 'up' || flat(p, M.EXCHANGE) > 1.9) return; const n = p.ore * RULES.gemsPerOre, xp = p.mods.size ? 0 : p.ore * RULES.oreXp; p.ore = 0; this.ev({ e: 'weighed', id: p.id, n: p.mods.size ? 0 : n, xp }); if (xp) { p.xp += xp; this.send(p.id, { t: 'ev', e: 'xp', n: xp, total: p.xp }); } }
+  onState(p, m) {
+    if (!vec(m.h, 120) || !vec(m.l, 130) || !vec(m.r, 130) || !Number.isFinite(m.y) || !Number.isFinite(m.p)) return;
+    const [x, y, z] = m.h, free = p.mods.size > 0 || p.st === 'ghost' || p.st === 'out';
+    if (!p.staff && M.roomAt(x, z).startsWith('Staff')) { this.send(p.id, { t: 'ev', e: 'say', s: 'Only staff and moderators can go in there' }); return this.spawnAt(p, this.pick(this.phase === 'hunt' ? M.ARENAS[this.arena].start : M.SPAWNS)); }
+    if (!free) {
+      const d = Math.hypot(x - p.x, y - p.y, z - p.z);
+      const still = p.st === 'down' || p.stunT > 0 || this.held(p);
+      if (d > (still ? Math.min(p.budget, 1.2) : p.budget) || !M.ceilAt(M.toI(x), M.toJ(z)) || y > 7.5 || y < 0 || (p.role === 'monster' && this.phase === 'hunt' && M.isSafe(x, z))) {
+        return this.send(p.id, { t: 'fix', p: [p.x, p.y, p.z] });   // moved further than anyone can: put them back
+      }
+      p.budget -= d;
+    }
+    const reach = p.role === 'monster' ? 2.6 * monster(p.kind).reach : 1.6, big = p.mods.size ? 3 : 1;
+    const hand = h => { const dx = h[0] - x, dy = h[1] - y, dz = h[2] - z, d = Math.hypot(dx, dy, dz), k = d > reach * big ? reach * big / d : 1; return [x + dx * k, y + dy * k, z + dz * k]; };
+    p.moved = Math.hypot(x - p.x, z - p.z);
+    p.x = x; p.y = y; p.z = z; p.yaw = m.y; p.pitch = Math.max(-1.6, Math.min(1.6, m.p));
+    p.l = hand(m.l); p.r = hand(m.r); p.f = m.f & 7;
+    if (m.n > 0 && !p.mods.has('quiet')) p.noise = Math.min(1, +m.n || 0);
+  }
+  held(p) { return this.phase === 'hunt' && p.role === 'monster' && this.time < RULES.headStart; }
+  onAct(p, m) {
+    if (p.st !== 'up' || this.phase === 'over') return;
+    if (p.role === 'monster' && !this.held(p) && p.stunT <= 0) {
+      if (m.a === 'shriek' && p.cdShriek <= 0) { this.unmask(p); this.shriek(p); }
+      if (m.a === 'power' && !(p.cdPower > 0)) { this.unmask(p); this.power(p); }
+      if (m.a === 'shift' && this.shift && p.cdShift <= 0) {
+        if (p.mask) return this.unmask(p);
+        const who = this.pick(this.miners.filter(q => q.st === 'up')); if (!who) return;
+        p.mask = { name: who.name, look: who.look }; p.cdShift = 1; this.ev({ e: 'shift', id: p.id, on: 1 }); this.roster();
+      }
+    }
+  }
+  unmask(p) { if (!p.mask) return; p.mask = null; p.cdShift = 6; p.cdGrab = Math.max(p.cdGrab, 0.7); this.ev({ e: 'shift', id: p.id, on: 0 }); this.roster(); }
+  /** Each kind of monster has one power of its own, for rounds of Be the Monster. */
+  power(mo) {
+    if (this.phase !== 'hunt') return;                          // powers belong to Be the Monster. What roams the base has none
+    const w = monster(mo.still ? 'patient' : mo.kind).power, by = [], reach = { wail: 12, stomp: 7 }[w.id];
+    if (w.id === 'blink') {
+      let to = null; const fx = -Math.sin(mo.yaw), fz = -Math.cos(mo.yaw);                       // as far as there is clear floor
+      for (let d = 1; d <= 8; d += 0.5) { const x = mo.x + fx * d, z = mo.z + fz * d; if (!M.ceilAt(M.toI(x), M.toJ(z)) || M.isSafe(x, z) || M.roomAt(x, z).startsWith('Staff') || !M.clear(mo.x, mo.z, x, z)) break; to = { x, y: mo.y, z }; }
+      if (!to || flat(to, mo) < 1.5) return; const yaw = mo.yaw; Object.assign(mo, to, { okx: to.x, okz: to.z, path: null, budget: 5 }); this.restHands(mo); if (!mo.bot) this.send(mo.id, { t: 'fix', p: [mo.x, mo.y, mo.z] }); mo.yaw = yaw;
+    }
+    mo.cdPower = w.every * (mo.bot ? 1.4 : 1); mo.powerT = w.lasts;
+    if (reach) for (const q of this.miners) if (this.catchable(q) && flat(q, mo) < reach && (w.id === 'wail' || M.los(mo.x, 1, mo.z, q.x, 1, q.z))) { by.push(q.id); if (w.id === 'wail') q.slowT = 4; else q.stunT = 1.3; }
+    this.ev({ e: 'power', id: mo.id, k: w.id, by });
+  }
+  using(p, id) { return p.powerT > 0 && p.role === 'monster' && monster(p.still ? 'patient' : p.kind).power.id === id; }
+  shriek(mo) {
+    mo.cdShriek = mo.bot ? RULES.shriekEvery : monster(mo.kind).shriek;
+    const ids = this.miners.filter(q => q.st === 'up' && flat(q, mo) < 28).map(q => q.id);
+    this.ev({ e: 'shriek', id: mo.id, ids });
+  }
+  ev(o) { this.send(null, { t: 'ev', ...o }); }
+  pay(p, n) { if (!p.bot && !p.mods.size) this.send(p.id, { t: 'ev', e: 'pay', n }); }
+
+  // ---------- roaming
+  /** The monsters that live in the base, and a couple of friendly bots when it is quiet. */
+  keepCompany() {
+    const has = f => [...this.players.values()].some(f); let n = 0;
+    if (!has(p => p.bot && p.role === 'monster' && !p.still)) { const k = this.pick(MONSTERS.filter(m => m.id !== 'patient')); this.place(this.make({ name: k.name, look: { ...randomLook(this.rand), skin: 'ember' }, bot: true, role: 'monster', kind: k.id, cdShriek: 10, cdShift: 0 }), M.MONSTER_SPAWNS); n++; }
+    if (!has(p => p.still)) { this.place(this.make({ name: 'The Patient', look: randomLook(this.rand), bot: true, role: 'monster', still: true }), M.STILL_SPAWNS); n++; }
+    const pals = this.miners.filter(p => p.bot), want = this.bots && this.humans.length < 4 ? RULES.friends : 0;
+    if (pals.length < want) { this.place(this.make({ name: makeName(this.rand), look: randomLook(this.rand), bot: true }), M.SPAWNS); n++; }
+    if (pals.length > want) { this.players.delete(pals[0].id); n++; }
+    if (n) this.roster();
+  }
+  place(p, spots) { this.spawnAt(p, this.pick(spots)); }
+  layLoot() {
+    const take = a => a.splice(Math.floor(this.rand() * a.length), 1)[0], places = [...M.LOOT_SPOTS]; this.loot = []; this.vault = 0; this.vaultT = 0;
+    for (let i = 0; i < RULES.loot; i++) this.lay(take(places), this.rand() < 0.25 ? 1 : 0);
+    for (const s of M.VAULT_SPOTS) this.lay(s, 1, true);
+    this.key = { ...this.pick(M.KEY_SPOTS) };
+  }
+  lay(s, k, safe = false) { this.loot.push({ id: this.loot.length, x: s.x, y: s.y, z: s.z, k, on: true, by: 0, back: 0, safe }); }
+  /** What was sold turns up somewhere else later, and an emptied vault locks itself again. */
+  restock(dt) {
+    let news = false;
+    for (const o of this.loot) if (!o.on && o.by === -1 && !o.safe && (o.back -= dt) <= 0) {
+      const free = M.LOOT_SPOTS.filter(s => !this.loot.some(q => q.on && flat(q, s) < 1) && !this.humans.some(q => flat(q, s) < 8)); if (!free.length) { o.back = 5; continue; }
+      const s = this.pick(free); Object.assign(o, { on: true, by: 0, x: s.x, y: s.y, z: s.z, k: this.rand() < 0.25 ? 1 : 0 }); news = true;
+    }
+    if (this.vault === 2 && (this.vaultT -= dt) <= 0 && !this.humans.some(q => M.roomAt(q.x, q.z) === 'Vault')) {
+      this.vault = 0; this.key = { ...this.pick(M.KEY_SPOTS) }; news = true; let n = 0;
+      for (const o of this.loot) if (o.safe) { const s = M.VAULT_SPOTS[n++]; if (o.by <= 0) Object.assign(o, { on: true, by: 0, x: s.x, y: s.y, z: s.z, k: 1 }); }
+    }
+    if (news) this.showLoot();
+  }
+  /** Where the loot lies. Sent when it changes, not every tick. v: 0 vault shut, 1 card found, 2 vault open. */
+  showLoot(to = null) { this.send(to, { t: 'loot', l: this.loot.filter(o => o.on).map(o => [o.id, r2(o.x), r2(o.y), r2(o.z), o.k]), k: this.key ? [r2(this.key.x), r2(this.key.y), r2(this.key.z)] : 0, v: this.vault }); }
+  dropLoot(p) {
+    if (!p.bag) return; p.bag = 0;
+    for (const o of this.loot) if (o.by === p.id) Object.assign(o, { by: 0, on: true, x: p.x + (this.rand() - 0.5) * 0.9, y: 0.12, z: p.z + (this.rand() - 0.5) * 0.9 });
+    this.showLoot();
+  }
+  /** Picking up loot and the keycard, opening the vault, and feeding the smelter. */
+  carryLoot(p) {
+    const near = o => dist(p, o) < 1 || [p.l, p.r].some(h => Math.hypot(h[0] - o.x, h[1] - o.y, h[2] - o.z) < 0.5); let news = false;
+    for (const o of this.loot) if (o.on && p.bag < RULES.carryLoot && near(o)) { o.on = false; o.by = p.id; p.bag++; news = true; this.ev({ e: 'loot', id: p.id, k: o.k, n: p.bag }); }
+    if (this.key && near(this.key)) { this.key = null; this.vault = 1; news = true; this.ev({ e: 'key', id: p.id }); }
+    if (this.vault === 1 && flat(p, M.VAULT) < 2) { this.vault = 2; this.vaultT = RULES.vaultBack; news = true; this.ev({ e: 'vault', id: p.id }); }
+    if (p.bag && flat(p, M.SMELTER) < 2) this.sell(p);
+    if (news) this.showLoot();
+  }
+  sell(p) {
+    let n = 0; for (const o of this.loot) if (o.by === p.id) { o.by = -1; o.back = RULES.lootBack * (0.7 + this.rand()); n += RULES.worth[o.k]; }
+    p.bag = 0; this.pay(p, n); this.ev({ e: 'sold', id: p.id, n });
+  }
+
+  // ---------- Be the Monster
+  start(mo) {
+    const A = M.ARENAS[this.arena]; this.callT = 0; for (const p of this.humans) this.dropLoot(p);
+    for (const p of [...this.players.values()]) if (p.bot) this.players.delete(p.id);
+    const hs = this.humans.filter(p => !p.hidden); if (!mo || !hs.includes(mo)) mo = this.pick(hs); if (!mo) return;
+    if (this.bots || hs.length < 2) for (let i = hs.length - 1; i < 4; i++) this.make({ name: makeName(this.rand), look: randomLook(this.rand), bot: true });
+    // One monster for up to eight people, two for up to fifteen, then three. Whoever asked goes first
+    const pack = new Set([mo]), rest = hs.filter(p => p !== mo && !p.staff).sort(() => this.rand() - 0.5).sort((a, b) => b.want - a.want); const many = Math.max(hs.length > 15 ? 3 : hs.length > 8 ? 2 : 1, this.mode === 'duo' ? 2 : 1); while (pack.size < many && rest.length > (hs.length < 4 ? rest.length : 0)) pack.add(rest.shift());
+    while (pack.size < many) { const k = this.pick(MONSTERS.filter(k => k.id !== 'patient')), b = this.make({ name: k.name, look: randomLook(this.rand), bot: true }); b.kind = k.id; pack.add(b); }      // too few people: the second monster hunts by itself
+    let n = Math.floor(this.rand() * A.start.length);
+    for (const p of this.players.values()) {
+      if (p.hidden) continue;
+      Object.assign(p, { role: pack.has(p) ? 'monster' : 'miner', st: 'up', downT: 0, revT: 0, stunT: 0, slowT: 0, powerT: 0, cdPower: 0, cdShriek: 12, cdGrab: 0, cdShift: 0, noise: 0, mask: null, want: false, lobby: false, vote: null, okx: undefined, okz: undefined });
+      this.spawnAt(p, pack.has(p) ? this.pick(A.monster) : A.start[n++ % A.start.length]); p.okx = p.x; p.okz = p.z; if (p.bot && pack.has(p)) p.cdPower = 6;
+    }
+    this.phase = 'hunt'; this.time = 0; this.winner = ''; this.roster();
+    this.ev({ e: 'start', monster: mo.id, pack: [...pack].map(p => p.id), map: this.arena, mode: this.mode, shift: this.shift ? 1 : 0 });
+  }
+  finish(winner) {
+    this.phase = 'over'; this.clock = RULES.results; this.winner = winner; this.nextHunt = this.time0 + RULES.huntGap;
+    const all = this.miners.filter(p => !p.hidden), left = all.filter(p => p.st === 'up' || p.st === 'down').length;
+    for (const p of this.humans) { this.unmask(p); this.pay(p, (p.role === 'monster') === (winner === 'monster') ? 50 : 15); this.prize(p, winner); }
+    this.ev({ e: 'over', winner, left, of: all.length });
+  }
+  /** Experience for winning: monsters who caught everybody, and people who were still standing at the end. */
+  prize(p, winner) {
+    const n = p.hidden || p.mods.size ? 0 : winner === 'monster' ? (p.role === 'monster' ? RULES.winXp : 0) : p.role === 'miner' && (p.st === 'up' || p.st === 'down') ? RULES.liveXp : 0;
+    if (n) { p.xp += n; this.send(p.id, { t: 'ev', e: 'xp', n, total: p.xp, win: 1 }); }
+  }
+  /** Computer-run people and monsters step around each other and around you, instead of passing through. */
+  spread() {
+    const all = [...this.players.values()].filter(p => p.st === 'up' && !p.hidden);
+    for (const p of all) if (p.bot) for (const q of all) {
+      if (p === q || Math.abs(p.y - q.y) > 1.4) continue; const hunting = p.role !== q.role, r = hunting ? 0.55 : 0.85; let dx = p.x - q.x, dz = p.z - q.z, d = Math.hypot(dx, dz); if (d >= r) continue;
+      if (d < 0.01) { dx = p.id > q.id ? 0.01 : -0.01; dz = 0.004; d = Math.hypot(dx, dz); } const k = (r - d) * (q.bot ? 0.5 : 1) / d, s = { x: p.x + dx * k, y: 0.7, z: p.z + dz * k }; M.collide(s, 0.35);
+      if (M.ceilAt(M.toI(s.x), M.toJ(s.z)) && !(p.role === 'monster' && M.isSafe(s.x, s.z))) { p.x = s.x; p.z = s.z; }
+    }
+  }
+  toRoam() {
+    for (const p of [...this.players.values()]) if (p.bot) this.players.delete(p.id);
+    this.phase = 'roam'; this.arena = 'base'; this.mode = 'classic';
+    for (const p of this.players.values()) { Object.assign(p, { role: 'miner', st: 'up', bag: 0, mask: null, stunT: 0, slowT: 0, powerT: 0 }); this.spawnAt(p, this.pick(M.SPAWNS)); }
+    this.keepCompany(); this.roster();
+  }
+
+  tick(dt) {
+    this.time0 += dt;
+    for (const o of this.ores) if (o.hp <= 0 && (o.back -= dt) <= 0) o.hp = RULES.oreHits;
+    const speed = p => (p.role === 'monster' ? 15 : 12);
+    for (const p of this.players.values()) p.budget = Math.min(5, p.budget + speed(p) * dt);
+    if (!this.humans.length) return;
+    if (this.phase === 'over') { this.clock -= dt; if (this.clock <= 0) this.toRoam(); return; }
+    this.time += dt;
+    if (this.phase === 'roam') {
+      this.keepCompany(); this.restock(dt);
+      this.tickVote(dt); if (this.phase !== 'roam') return;
+    }
+    for (const p of this.miners) if (!p.hidden) this.tickMiner(p, dt);
+    for (const mo of this.monsters) this.tickMonster(mo, dt);
+    this.spread();
+    if (this.phase === 'hunt') { if (!this.miners.some(p => !p.hidden && (p.st === 'up' || p.st === 'down'))) this.finish('monster'); else if (this.time > RULES.hunt) this.finish('miners'); }
+  }
+  tickMiner(p, dt) {
+    p.stunT = Math.max(0, p.stunT - dt); p.slowT = Math.max(0, (p.slowT || 0) - dt);
+    if (p.st === 'down') {
+      const helper = this.miners.find(q => q !== p && q.st === 'up' && dist(q, p) < 1.5);
+      if (helper) {
+        p.revT += dt;
+        if (p.revT >= RULES.reviveTime) { p.st = 'up'; p.revT = 0; p.path = null; this.pay(helper, 25); this.ev({ e: 'revive', id: p.id, by: helper.id }); }
+      } else {
+        p.revT = 0; p.downT -= dt;
+        if (p.downT <= 0) {                     // dead: out of the round, or awake again in the safe room
+          p.revT = 0; p.mode = ''; if (this.phase === 'hunt') { p.st = 'out'; this.ev({ e: 'out', id: p.id }); } else { p.st = 'up'; this.spawnAt(p, this.pick(M.SPAWNS)); this.ev({ e: 'woke', id: p.id }); }
+        }
+      }
+      return;
+    }
+    if (p.st !== 'up') return;
+    if (p.bot) this.botMiner(p, dt);
+    if (!p.bot) this.weigh(p);
+    if (!p.bot && this.phase === 'roam') this.carryLoot(p);
+  }
+  catchable(q) { return q.st === 'up' && !q.hidden && !q.mods.has('god') && !M.isSafe(q.x, q.z); }
+  grab(mo, q) {
+    mo.cdGrab = 0.9; if (this.using(mo, 'vanish')) mo.powerT = 0; q.stunT = q.slowT = 0; q.st = 'down'; q.downT = RULES.downTime; q.revT = 0;
+    this.dropLoot(q); q.ore = 0; this.pay(mo, 35);
+    this.ev({ e: 'caught', id: q.id, by: mo.id });
+  }
+  tickMonster(mo, dt) {
+    mo.cdShriek -= dt; mo.cdGrab -= dt; mo.cdShift = (mo.cdShift || 0) - dt; mo.stunT = Math.max(0, mo.stunT - dt); mo.cdPower = Math.max(0, (mo.cdPower || 0) - dt); mo.powerT = Math.max(0, (mo.powerT || 0) - dt);
+    if (this.held(mo) || mo.stunT > 0 || this.roomMods.has('freeze')) return;
+    if (mo.still) return this.botStill(mo, dt);
+    if (mo.bot) return this.botMonster(mo, dt);
+    if (mo.cdGrab > 0 || mo.mask) return;                       // disguised hands cannot grab
+    for (const q of this.miners) {
+      if (!this.catchable(q)) continue;
+      const touch = h => Math.hypot(h[0] - q.x, h[1] - (q.y - 0.15), h[2] - q.z) < 0.6 * monster(mo.kind).reach;
+      if ((touch(mo.l) || touch(mo.r) || dist(mo, q) < 1) && M.los(mo.x, Math.min(mo.y, 1.4), mo.z, q.x, Math.min(q.y, 1.4), q.z)) { this.grab(mo, q); break; }
+    }
+  }
+
+  // ---------- bots
+  /** Walks toward (x, z) along the grid. Returns true on arrival. */
+  walk(p, x, z, speed, dt, tall) {
+    p.rePath = (p.rePath || 0) - dt;
+    if (!p.path || p.rePath <= 0 || p.gx !== x || p.gz !== z) {
+      const jumped = p.gx === undefined || Math.hypot(p.gx - x, p.gz - z) > 0.8;
+      if (!p.path || p.rePath <= 0 || jumped) {
+        p.path = M.path(p.x, p.z, x, z, tall); p.gx = x; p.gz = z; p.rePath = 0.7 + this.rand() * 0.5;
+        if (p.path && p.path.length > 1) {      // skip the first cell when already past it
+          const [a, b] = p.path, d = c => Math.hypot(M.cellX(c % M.W) - p.x, M.cellZ((c / M.W) | 0) - p.z);
+          if (d(a) < 0.3 || (d(b) < M.CELL * 1.05 && M.clear(p.x, p.z, M.cellX(b % M.W), M.cellZ((b / M.W) | 0)))) p.path.shift();
+        }
+      }
+    }
+    if (!p.path) return true;
+    let c = p.path[0], tx, tz;
+    if (c === undefined) { if (!M.clear(p.x, p.z, x, z)) return true; tx = x; tz = z; } else { tx = M.cellX(c % M.W); tz = M.cellZ((c / M.W) | 0); }
+    const dx = tx - p.x, dz = tz - p.z, d = Math.hypot(dx, dz), s = speed * dt;
+    if (d <= s + 0.05) { p.path.shift(); if (!p.path.length) return true; }
+    if (d > 0.01) {
+      const k = Math.min(1, s / d); p.x += dx * k; p.z += dz * k;
+      const want = Math.atan2(-dx, -dz); let a = want - p.yaw; a = Math.atan2(Math.sin(a), Math.cos(a)); p.yaw += a * Math.min(1, dt * 8);
+    }
+    return false;
+  }
+  botMiner(p, dt) {
+    if (p.stunT > 0) return; if (p.slowT > 0) dt *= 0.5;
+    p.y = 0.85; p.noise = 0; p.f = 1;
+    const hunt = this.phase === 'hunt', roads = M.ARENAS[this.arena].patrol;
+    let mo = null, d = 99;                      // the nearest monster it can actually see
+    for (const m of this.monsters) { if (m.mask || this.using(m, 'vanish')) continue; const q = flat(p, m); if (q < 14 && q < d && m.stunT <= 0 && M.los(p.x, 1, p.z, m.x, 1.2, m.z)) { mo = m; d = q; } }
+    const safe = M.isSafe(p.x, p.z);
+    if (mo && !safe) { p.fear = 3; p.scary = mo; } else p.fear = Math.max(0, (p.fear || 0) - dt * (safe ? 2 : 1));
+    let speed = 2.9;
+    if (p.fear > 0 && p.scary && !safe) {
+      speed = hunt ? 4.6 : 4.2; p.f = 0; p.idle = 0; p.noise = 0.5; const s = p.scary;
+      if (!p.goal || p.mode !== 'run' || flat(p, p.goal) < 1 || (p.reGoal -= dt) < 0) {
+        p.mode = 'run'; p.reGoal = 2.5; let best = -1e9;
+        for (const [i, j, bonus] of hunt ? roads : [...roads, [12, 10, 14]]) {        // the safe room if it can get there, otherwise just away
+          const g = { x: M.cellX(i), z: M.cellZ(j) }, way = M.path(p.x, p.z, g.x, g.z, hunt);
+          if (!way) continue;
+          const c = way[Math.min(2, way.length - 1)], score = (bonus || 0) - way.length * 0.35 + Math.min(flat(g, s), 25) * 0.6 + 3 * Math.hypot(M.cellX(c % M.W) - s.x, M.cellZ((c / M.W) | 0) - s.z) + this.rand() * 3;
+          if (score > best) { best = score; p.goal = g; }
+        }
+      }
+    } else {
+      const hurt = this.miners.find(q => q.st === 'down' && q !== p && flat(q, p) < 16 && !this.monsters.some(m => m.stunT <= 0 && flat(q, m) < 6));
+      if (hurt) { p.mode = 'help'; p.goal = hurt; p.idle = 0; }
+      else if (p.mode !== 'roam' || !p.goal || flat(p, p.goal) < 1.6) { p.mode = 'roam'; const [i, j] = !hunt && this.rand() < 0.2 ? [12, 10] : this.pick(roads); p.goal = { x: M.cellX(i), z: M.cellZ(j) }; }
+    }
+    if (p.idle > 0) { p.idle -= dt; p.yaw += Math.sin(this.time * 2 + p.id) * dt * 1.5; }     // stop and look around
+    else if (p.goal && !(p.mode === 'help' && flat(p, p.goal) < 1) && this.walk(p, p.goal.x, p.goal.z, speed, dt, hunt) && p.mode !== 'help') { p.goal = null; p.mode = ''; p.idle = 1 + this.rand() * 3; }
+    this.restHands(p);
+  }
+  step(p, x, z, speed, dt) {
+    const dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz);
+    if (d > 0.05) { const k = Math.min(1, speed * dt / d); p.x += dx * k; p.z += dz * k; p.yaw = Math.atan2(-dx, -dz); }
+    return d < 0.3;
+  }
+  /** The Patient: moves only while nobody is looking at it. */
+  botStill(mo, dt) {
+    const up = this.miners.filter(q => q.st === 'up');
+    const seen = up.some(q => {
+      const dx = mo.x - q.x, dz = mo.z - q.z, d = Math.hypot(dx, dz) || 1;
+      return d < 17 && (-Math.sin(q.yaw) * dx - Math.cos(q.yaw) * dz) / d > 0.5 && M.los(q.x, Math.min(q.y, 1.4), q.z, mo.x, 1.4, mo.z);
+    });
+    mo.mode = seen ? 'seen' : 'creep';
+    if (seen || mo.cdGrab > 0) return;
+    const prey = up.filter(q => this.catchable(q)).sort((a, b) => flat(a, mo) - flat(b, mo))[0], d = prey ? flat(prey, mo) : 99;
+    if (d < 22) mo.goal = { x: prey.x, z: prey.z };
+    else if (!mo.goal || flat(mo, mo.goal) < 1.4) { const [i, j] = this.pick(M.ARENAS[this.arena].patrol); mo.goal = { x: M.cellX(i), z: M.cellZ(j) }; }
+    const speed = d < 22 ? 3.5 : 1.8;
+    if (d < 4 && M.clear(mo.x, mo.z, prey.x, prey.z)) this.step(mo, prey.x, prey.z, speed, dt); else if (this.walk(mo, mo.goal.x, mo.goal.z, speed, dt, true)) mo.goal = null;
+    this.keepOut(mo); mo.y = 1.6; this.restHands(mo);
+    if (prey && d < 1.1 && Math.abs(prey.y - 1) < 1.2 && M.los(mo.x, 1, mo.z, prey.x, 1, prey.z)) this.grab(mo, prey);
+  }
+  /** Monsters stop dead at the safe room's doors. */
+  keepOut(mo) { if (M.isSafe(mo.x, mo.z)) { mo.x = mo.okx; mo.z = mo.okz; mo.path = null; mo.goal = null; } else { mo.okx = mo.x; mo.okz = mo.z; } }
+  botMonster(mo, dt) {
+    // The more loot people are carrying, the harder it hunts. A round is always a hard hunt.
+    const wild = this.phase !== 'hunt', heat = this.phase === 'hunt' ? 0 : Math.min(1, 0.35 + 0.22 * Math.max(0, ...this.miners.map(q => q.bag || 0)));
+    // Senses: sight in front (lit lamps carry further), and noise all around.
+    let prey = null, pd = 1e9;
+    for (const q of this.miners) {
+      if (!this.catchable(q)) continue;
+      const d = flat(q, mo), lit = q.f & 1, dx = q.x - mo.x, dz = q.z - mo.z;
+      const facing = (-Math.sin(mo.yaw) * dx - Math.cos(mo.yaw) * dz) / (d || 1);
+      const range = wild ? (lit ? 21 : 9.5) : lit ? 12.5 : 7;
+      const sees = d < range && (facing > 0.15 || d < 3) && M.los(mo.x, 1.4, mo.z, q.x, Math.min(q.y, 1.4), q.z);
+      const hears = q.noise > 0.3 && d < (wild ? 18 : 12) * q.noise;
+      if ((sees || hears) && d < pd) { pd = d; prey = q; }
+      q.noise = Math.max(0, (q.noise || 0) - dt * 2);
+    }
+    if (prey) {
+      if (mo.mode !== 'chase' && mo.cdShriek <= 0) this.shriek(mo);
+      mo.mode = 'chase'; mo.prey = prey.id; mo.lose = wild ? 6.5 : 4; mo.goal = { x: prey.x, z: prey.z };
+    } else if (mo.mode === 'chase') {
+      mo.lose -= dt;
+      const q = this.players.get(mo.prey);
+      if (mo.lose > 4 && q && this.catchable(q)) mo.goal = { x: q.x, z: q.z };   // a moment of instinct
+      if (q && M.isSafe(q.x, q.z) && mo.wait === undefined) mo.wait = 2 + this.rand() * 3;     // it lingers by the door for a moment
+      if (mo.wait !== undefined && (mo.wait -= dt) > 0) { mo.yaw = Math.atan2(mo.x - q.x, mo.z - q.z); return; }
+      if (mo.lose <= 0 || mo.wait !== undefined || !q || !this.catchable(q)) { mo.mode = 'hunt'; mo.wait = undefined; const far = M.ARENAS[this.arena].patrol.map(([i, j]) => ({ x: M.cellX(i), z: M.cellZ(j) })).filter(s => flat(s, mo) > 14); mo.goal = this.pick(far); }
+    }
+    if (!mo.goal || (mo.mode !== 'chase' && flat(mo, mo.goal) < 1.2)) {
+      const up = this.miners.filter(q => this.catchable(q));
+      const near = up.length && this.rand() < 0.35 + heat * 0.35 ? this.pick(up) : null;
+      const spots = M.ARENAS[this.arena].patrol.map(([i, j]) => ({ x: M.cellX(i), z: M.cellZ(j) })).filter(s => flat(s, mo) > 4);
+      mo.goal = near ? spots.sort((a, b) => flat(a, near) - flat(b, near))[Math.floor(this.rand() * 2)] : this.rand() < 0.3 ? spots.sort((a, b) => a.x * a.x + a.z * a.z - b.x * b.x - b.z * b.z)[Math.floor(this.rand() * 4)] : this.pick(spots);
+      mo.mode = 'hunt';
+    }
+    const speed = (mo.mode === 'chase' ? 4.3 + heat * 1 : 2.7 + heat * 1) * monster(mo.kind).speed * (this.using(mo, 'charge') ? 1.6 : 1);
+    const q = mo.mode === 'chase' && this.players.get(mo.prey), d = q ? flat(q, mo) : 99;
+    let ty = 1.9;
+    if (q && !(mo.cdPower > 0) && mo.cdGrab <= 0 && this.time > 6) { const w = monster(mo.kind).power.id; if (w === 'vanish' ? d > 5 && d < 14 : w === 'charge' ? d > 4 && d < 12 : w === 'wail' ? d < 10 : w === 'stomp' ? d < 5.5 : false) this.power(mo); }
+    if (mo.cdGrab > 0) { /* a beat to gloat, so a catch is never two at once */ }
+    else if (q && d < 4 && !M.isSafe(q.x, q.z) && M.clear(mo.x, mo.z, q.x, q.z) && M.ceilAt(M.toI(q.x), M.toJ(q.z)) > M.VENT) {
+      const px = mo.x, pz = mo.z;
+      this.step(mo, q.x, q.z, speed, dt);
+      const s = { x: mo.x, y: 0.7, z: mo.z }; M.collide(s, 0.45); 
+      mo.x = s.x; mo.z = s.z; mo.path = null;
+      if (Math.hypot(mo.x - px, mo.z - pz) < speed * dt * 0.2 && d > 1.2) this.walk(mo, q.x, q.z, speed, dt, true);
+      ty = Math.max(1.9, Math.min(q.y + 0.5, 7));                                // it can climb too
+    } else if (this.walk(mo, mo.goal.x, mo.goal.z, speed, dt, true) && mo.mode !== 'chase') mo.goal = null;
+    this.keepOut(mo);
+    mo.y += (ty - mo.y) * Math.min(1, dt * 2.2);
+    this.restHands(mo);
+    if (mo.cdGrab <= 0) for (const v of this.miners) {
+      if (this.catchable(v) && flat(v, mo) < 1.25 && Math.abs(v.y + 0.4 - mo.y) < 1.3 && M.los(mo.x, 1, mo.z, v.x, 1, v.z)) { this.grab(mo, v); break; }
+    }
+  }
+
+  // ---------- what clients see
+  snapshot() {
+    return {
+      t: 'snap', ph: this.phase, ck: Math.ceil(this.phase === 'hunt' ? RULES.hunt - this.time : this.phase === 'over' ? this.clock : this.callT), tm: r2(this.time),
+      n: this.miners.filter(p => !p.hidden && (p.st === 'up' || p.st === 'down')).length, or: this.ores.map(o => o.hp).join(''), dr: this.doorsOpen ? 1 : 0, mp: this.arena, sh: this.shift ? 1 : 0, vt: this.tally(), w: this.winner,
+      ps: [...this.players.values()].map(p => [p.id, p.role === 'monster' ? 1 : 0, p.st, r2(p.x), r2(p.y), r2(p.z), r2(p.yaw), r2(p.pitch),
+        p.bot ? 0 : p.l.map(r2), p.bot ? 0 : p.r.map(r2), p.f, p.slowT > 0 ? 1 : 0, r2(p.powerT || 0), r2(p.st === 'down' ? p.downT : p.stunT), Math.max(0, r2(p.cdShriek)), Math.max(0, r2(p.cdPower || 0)), p.mode === 'chase' ? 1 : p.mode === 'seen' ? 2 : 0, p.bag, p.mask ? 1 : 0, Math.max(0, r2(p.cdShift || 0)), p.ore || 0]),
+    };
+  }
+}
