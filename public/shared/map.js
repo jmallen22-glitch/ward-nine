@@ -45,15 +45,36 @@ function fill(x, z, w, d, h, r = -1) { for (let j = z; j < z + d; j++) for (let 
 for (const [x, z, w, d, h] of HALLS) fill(x, z, w, d, h);
 ROOMS.forEach((r, n) => fill(r.x, r.z, r.w, r.d, r.h, n));
 
+/** Under the ground. A cell can have a second space below its floor: { y0, y1: the floor at its near and far edge along dir, c: the roof, dir }.
+ *  With open set there is no floor above it, so the two are one: that is the slope down from the cave. Everything down here is safe. */
+export const LOW = new Map();
+const roofy = (i, j) => ((i * 7 + j * 13) % 5) * 0.32;
+{ const low = (i, j, y0, y1, c, dir = 'x', open = false) => LOW.set(j * W + i, { y0, y1, c, dir, open });
+  low(16, 8, 0, -2, 99, 'x', true); low(17, 8, -2, -4, 99, 'x', true); low(18, 8, -4, -5.5, -1.4); low(19, 8, -5.5, -7, -1.4);
+  const out = new Set(['19,3', '19,4', '23,3', '19,12', '23,12', '21,6', '22,10', '17,15', '23,15', '17,20', '19,17', '21,18']), up = { '22,3': -5.7, '22,4': -5.7, '23,4': -5.7, '22,12': -5.9, '23,11': -5.9, '22,19': -7.7, '22,20': -7.7, '21,20': -7.7, '23,20': -6.5 };
+  for (let j = 3; j <= 12; j++) for (let i = 19; i <= 23; i++) if (!out.has(i + ',' + j) && !(i === 19 && j === 8)) { const f = up[i + ',' + j] ?? -7; low(i, j, f, f, -1.3 - roofy(i, j)); }      // the great cavern
+  low(21, 13, -7, -8, -3.6, 'z'); low(21, 14, -8, -9, -4.6, 'z');
+  for (let j = 15; j <= 20; j++) for (let i = 17; i <= 23; i++) if (!out.has(i + ',' + j)) { const f = up[i + ',' + j] ?? -9; low(i, j, f, f, -2.8 - roofy(i, j)); }                          // the lower cavern
+  low(16, 18, -9, -9, -6); low(15, 18, -9, -9, -6.2);
+  for (let j = 17; j <= 19; j++) for (let i = 12; i <= 14; i++) low(i, j, -9, -9, -4.6 - roofy(i, j)); }                                                                                   // the crystal room
+export const UNDER = -0.9;                                             // lower than this is under the ground
+const lowAt = (i, j) => (i < 0 || j < 0 || i >= W || j >= D ? undefined : LOW.get(j * W + i));
+const lowY = (L, i, j, x, z) => { const t = L.dir === 'x' ? x / CELL + W / 2 - i : z / CELL + MID - j; return L.y0 + (L.y1 - L.y0) * Math.max(0, Math.min(1, t)); };
+/** Is this point in open air, above the ground or under it? slack forgives a little. */
+export function openAt(x, y, z, slack = 0.05) {
+  const i = toI(x), j = toJ(z), h = ceilAt(i, j), L = lowAt(i, j);
+  if (h && y > -slack && y < h + slack) return true;
+  return !!L && y > lowY(L, i, j, x, z) - slack && y < (L.open ? h : L.c) + slack;
+}
 export const cellX = i => (i + 0.5 - W / 2) * CELL;
 export const cellZ = j => (j + 0.5 - MID) * CELL;
 export const toI = x => Math.floor(x / CELL + W / 2);
 export const toJ = z => Math.floor(z / CELL + MID);
 export const ceilAt = (i, j) => (i < 0 || j < 0 || i >= W || j >= D ? 0 : ceil[j * W + i]);
 export const roomIn = (i, j) => (ceilAt(i, j) ? ROOMS[roomOf[j * W + i]] : undefined);
-export const roomAt = (x, z) => { const i = toI(x), j = toJ(z); return roomIn(i, j)?.name || (i === 24 && j === 10 ? 'Outside' : ceilAt(i, j) === VENT ? 'Air duct' : j > 22 && i > 14 ? 'Tunnel' : 'Corridor'); };
+export const roomAt = (x, z, y = 1) => { if (y < UNDER) return 'Cave'; const i = toI(x), j = toJ(z); return roomIn(i, j)?.name || (i === 24 && j === 10 ? 'Outside' : ceilAt(i, j) === VENT ? 'Air duct' : j > 22 && i > 14 ? 'Tunnel' : 'Corridor'); };
 /** The main room is the safe zone: monsters cannot enter it or reach into it. */
-export const isSafe = (x, z) => !!roomIn(toI(x), toJ(z))?.safe;
+export const isSafe = (x, z, y = 1) => y < UNDER || !!roomIn(toI(x), toJ(z))?.safe;
 
 // ---------- props: { k: material, min corner x0,y0,z0, max corner x1,y1,z1 }
 export const props = [];
@@ -167,15 +188,27 @@ export const DUMMIES = [-1, 0, 1].map(k => spotAt(8, 12, 0.35, 0, k * 1.35, 1));
 // Dig site: chip ore out of the walls for experience
 const ore = (i, j, ox, y, oz, rich) => { const [x, z] = at(i, j, ox, oz); return { x, y, z, rich: !!rich }; };
 export const ORES = [
-  ore(16, 7, 0.3, 1.0, -1.22), ore(17, 7, -0.4, 0.6, -1.22), ore(17, 8, 1.22, 1.2, 0.1), ore(17, 9, 1.22, 0.7, -0.5), ore(16, 9, 0.5, 1.1, 1.22), ore(17, 9, -0.7, 0.6, 1.22), ore(15, 9, 0.75, 0.9, 1.22), ore(15, 7, 0.4, 0.7, -1.22),
+  ore(16, 7, 0.3, 1.0, -1.22), ore(17, 7, -0.4, 0.6, -1.22), ore(17, 9, 1.22, 0.7, -0.5), ore(16, 9, 0.5, 1.1, 1.22), ore(17, 9, -0.7, 0.6, 1.22), ore(15, 9, 0.75, 0.9, 1.22), ore(15, 7, 0.4, 0.7, -1.22),
+  // the great cavern, the lower one, and the crystal room
+  ore(19, 5, -1.22, -6.1, 0.2), ore(19, 6, -1.22, -5.6, -0.3), ore(19, 10, -1.22, -6.2, 0.4), ore(20, 3, 0.2, -6.0, -1.22), ore(21, 3, -0.4, -5.5, -1.22), ore(23, 6, 1.22, -6.1, 0), ore(23, 8, 1.22, -5.7, 0.5), ore(23, 9, 1.22, -6.3, -0.4), ore(20, 12, 0.3, -6.1, 1.22), ore(20, 6, 1.22, -6.0, 0.1), ore(22, 9, 0.2, -6.2, 1.22), ore(22, 3, 0, -4.8, -1.22, 1), ore(22, 12, -0.2, -5.0, 1.22, 1),
+  ore(17, 17, -1.22, -8.1, 0.3, 1), ore(17, 19, -1.22, -8.0, 0, 1), ore(18, 15, 0.4, -8.2, -1.22), ore(22, 15, -0.2, -8.0, -1.22, 1), ore(23, 17, 1.22, -8.1, 0.2), ore(20, 20, 0.3, -8.2, 1.22, 1), ore(22, 20, 0, -6.8, 1.22, 1), ore(19, 16, 0, -8.2, 1.22),
+  ore(12, 17, -1.22, -8.1, 0.2, 1), ore(12, 19, -1.22, -8.0, -0.3, 1), ore(13, 17, 0.3, -8.2, -1.22, 1), ore(14, 19, 0.1, -8.0, 1.22, 1),
   ore(2, 16, -1.2, 0.8, 0.3, 1), ore(2, 18, -1.2, 1.2, 0, 1), ore(3, 19, 0.2, 0.7, 1.22, 1), ore(5, 19, 0.6, 1.1, 1.22, 1), ore(7, 19, 0, 0.6, 1.22, 1), ore(8, 16, 1.2, 0.9, -0.2, 1),
 ];
 mdl('pickrack', 14, 9, 1.28, -0.55, 1.2, 3);
 const rock = (i, j, ox, oz, s) => { put('x', i, j, ox, oz, 0, s * 1.3, s * 0.95, s * 1.3); mdl('boulder', i, j, ox, oz, 0, (i + j) % 4, s); };
 rock(17, 7, 0.68, -0.66, 0.78); rock(17, 9, 0.62, 0.62, 0.95); rock(16, 9, 0.1, 0.75, 0.6); rock(15, 7, -0.8, -0.75, 0.75);
 for (const [i, j, ox, oz, s] of [[15, 7, 0.9, 0.2, 1.1], [16, 9, -0.5, -0.1, 1.4], [17, 8, 0.3, -0.8, 1.2], [16, 7, 0.6, 0.6, 0.8], [17, 9, -0.2, 0.3, 0.9], [15, 9, 0.2, 0.2, 0.7]]) mdl('stalactite', i, j, ox, oz, 4.15, 0, s);
-for (const [i, j, ox, oz, s] of [[16, 7, 1.35, -0.75, 1], [17, 8, 0.95, 1.1, 1.1], [15, 9, 1.35, 0.95, 0.9]]) { put('x', i, j, ox, oz, 0, 0.3 * s, 0.85 * s, 0.3 * s); mdl('stalagmite', i, j, ox, oz, 0, 0, s); }
-for (const [i, j, ox, oz, s, r] of [[17, 7, -0.35, -0.95, 0.9, 0], [17, 8, 0.85, -0.5, 0.9, 2], [15, 8, 1.1, 1.35 + 1.0, 0.8, 1]]) mdl('crystal', i, j, ox, oz, 0, r, s);
+for (const [i, j, ox, oz, s] of [[16, 7, 1.35, -0.75, 1], [15, 9, 1.35, 0.95, 0.9]]) { put('x', i, j, ox, oz, 0, 0.3 * s, 0.85 * s, 0.3 * s); mdl('stalagmite', i, j, ox, oz, 0, 0, s); }
+for (const [i, j, ox, oz, s, r] of [[17, 7, -0.35, -0.95, 0.9, 0], [17, 9, -0.75, -0.7, 0.7, 2], [15, 8, 1.1, 1.35 + 1.0, 0.8, 1]]) mdl('crystal', i, j, ox, oz, 0, r, s);
+// Under the ground: rocks to climb, spikes, crystals for light, and what the last people left behind
+const rockAt = (i, j, ox, oz, s) => { const f = LOW.get(j * W + i).y0; put('x', i, j, ox, oz, f - 2, s * 1.3, s * 0.95 + 2, s * 1.3); mdl('boulder', i, j, ox, oz, f, (i + j) % 4, s); };
+for (const q of [[20, 4, -0.6, 0.4, 1.2], [21, 4, 0.7, -0.6, 0.8], [20, 7, 0.5, -0.9, 0.9], [23, 5, 0.5, 0.6, 1.1], [22, 7, 0.2, 0.3, 1.5], [21, 9, -0.7, 0.6, 1.0], [19, 11, -0.4, 0.5, 1.4], [23, 10, 0.4, 0.3, 1.2], [21, 12, 0.9, -0.2, 0.8], [18, 16, -0.4, 0.2, 1.3], [20, 17, 0.6, 0.7, 1.1], [22, 17, 0.1, -0.5, 1.4], [18, 20, 0.2, 0.4, 1.0], [23, 18, 0.4, 0.8, 1.2], [20, 19, -0.8, 0.1, 0.8], [13, 19, 0.6, 0.6, 0.9]]) rockAt(...q);
+for (const [i, j, ox, oz, s] of [[20, 5, 0.6, 0.5, 1.4], [22, 5, -0.5, 0.2, 1.8], [21, 8, 0.4, -0.6, 1.6], [22, 11, 0.3, 0.4, 1.3], [20, 10, -0.2, 0.6, 1.9], [23, 7, 0, 0.5, 1.2], [19, 9, 0.5, 0.2, 1.1], [18, 17, 0.4, 0.4, 1.7], [20, 16, -0.3, 0.5, 1.4], [22, 16, 0.5, 0.3, 1.8], [20, 18, 0.2, -0.4, 1.5], [18, 19, -0.5, 0.2, 1.2], [13, 18, 0.7, -0.6, 1.0], [12, 18, 0, 0.6, 0.8]]) mdl('stalactite', i, j, ox, oz, LOW.get(j * W + i).c + 0.12, 0, s);
+for (const [i, j, ox, oz, s] of [[20, 5, -0.9, -0.8, 1.3], [22, 8, 0.8, 0.9, 1.1], [21, 10, 1.0, 0.9, 1.5], [20, 11, 0.9, 0.1, 1.0], [19, 18, 0.7, 0.6, 1.4], [18, 18, -0.6, -0.8, 1.0], [22, 18, 0.9, 0.4, 1.2], [14, 17, 0.6, -0.5, 0.9]]) { const f = LOW.get(j * W + i).y0; put('x', i, j, ox, oz, f - 2, 0.3 * s, 0.85 * s + 2, 0.3 * s); mdl('stalagmite', i, j, ox, oz, f, 0, s); }
+for (const [i, j, ox, oz, s, r] of [[20, 3, -0.8, -0.8, 1.1, 0], [23, 4, 0.8, -0.8, 1.3, 1], [19, 7, -0.7, -0.6, 1.0, 2], [23, 11, 0.7, 0.8, 1.4, 3], [21, 11, -0.9, 0.9, 1.0, 1], [17, 16, -0.8, -0.7, 1.4, 0], [23, 16, 0.8, -0.8, 1.2, 1], [18, 20, 0.9, 0.9, 1.0, 2], [23, 20, 0.6, 0.6, 1.5, 3], [12, 17, 0.5, 0.2, 1.5, 0], [14, 18, 0.8, 0.3, 1.6, 1], [12, 19, 0.5, 0.7, 1.4, 2], [13, 17, 0.9, -0.8, 1.1, 3]]) mdl('crystal', i, j, ox, oz, LOW.get(j * W + i).y0, r, s);
+put('x', 21, 5, 0.2, -0.2, -6.8, 1.5, 0.95, 0.95); mdl('minecart', 21, 5, 0.2, -0.2, -7); for (const [i, j, ox, oz, s] of [[20, 9, 0.7, -0.8, 0.9], [20, 9, -0.2, -0.95, 0.7], [19, 16, -0.8, -0.8, 0.9]]) { const f = LOW.get(j * W + i).y0; put('x', i, j, ox, oz, f - 2, s, s + 2, s); mdl('crate', i, j, ox, oz, f, 0, s); }
+for (const [i, j, ox, oz] of [[19, 9, -0.9, 0.9], [23, 19, 0.9, -0.9]]) { const f = LOW.get(j * W + i).y0; put('x', i, j, ox, oz, f - 2, 0.56, 2.88, 0.56); mdl('barrel', i, j, ox, oz, f); }
 // Corridors
 crate(9, 6, 0.2, 0.9, 0.8); barrel(14, 6, 0.8, -0.95); barrel(14, 6, 0.15, -1.0); gurney(19, 6, 0.4, 0.95); chair(7, 6, 0, 1.0, 2); locker(4, 6, -1.12, 0, 3, 1); crate(22, 6, 0.85, -0.85); shelf(5, 12, 1.08, 0.2, true);
 crate(5, 14, -0.95, 0.95, 0.8); barrel(8, 14, 0.3, -1.0); locker(22, 14, 1.12, 0, 3, 3); gurney(14, 14, -0.4, 0.95); crate(18, 8, 0.9, 0, 0.8); crate(18, 12, -0.9, 0.3, 0.9); chair(17, 14, 0, -1.0, 0);
@@ -208,12 +241,12 @@ for (const h of HAMMERS) models.push({ m: 'hammerrack', x: h.x, y: h.y, z: h.z, 
 locker(15, 12, -0.4, 1.12, 2, 2); chair(16, 12, -0.2, 0.6, 1);
 /** The staff control desk: camera screens above, buttons below. */
 export const PANELS = [spotAt(16, 11, 1.02, 0, 1.4, 3), spotAt(10, 37, -1.02, 0, 0, 1), spotAt(18, 34, 0.3, 0, 1.02, 2)];
-for (const p of PANELS) { const s = p.r % 2; box('x', p.x, 0, p.z, s ? 0.7 : 1.7, 1.15, s ? 1.7 : 0.7); models.push({ m: 'console', x: p.x, y: 0, z: p.z, r: p.r, s: 1 }); }
+for (const p of PANELS) { const s = p.r % 2; const [fx, fz] = [[0, 1], [1, 0], [0, -1], [-1, 0]][p.r]; box('x', p.x, 0, p.z, s ? 0.7 : 1.7, 0.86, s ? 1.7 : 0.7); box('x', p.x - fx * 0.24, 0, p.z - fz * 0.24, s ? 0.22 : 1.7, 1.15, s ? 1.7 : 0.22);      /* low at the front, so that hands reach the buttons */ models.push({ m: 'console', x: p.x, y: 0, z: p.z, r: p.r, s: 1 }); }
 /** Security cameras: where each hangs, and the point it watches. */
 const watch = (name, map, [i, j, ox, oz, y], [a, b]) => ({ name, map, x: cellX(i) + ox, y, z: cellZ(j) + oz, tx: cellX(a), ty: 0.7, tz: cellZ(b) });
 export const CAMERAS = [
   watch('Main room', 'base', [10, 8, -1.2, -1.2, 3.1], [13, 11]), watch('North corridor', 'base', [4, 6, -0.6, -1.0, 2.3], [14, 6]), watch('South corridor', 'base', [22, 14, 0.6, 1.0, 2.75], [12, 14]), watch('Turbine hall', 'base', [9, 1, -1.2, -1.2, 5.4], [13, 3]),
-  watch('Deep mine', 'base', [2, 16, -1.0, -1.0, 3.6], [6, 18]), watch('Vault', 'base', [17, 16, -1.2, -1.2, 2.75], [18, 18]), watch('Loading dock', 'base', [23, 12, 1.2, 1.2, 4.4], [21, 10]), watch('Cave', 'base', [15, 7, -1.1, -1.1, 3.4], [17, 9]),
+  watch('Deep mine', 'base', [2, 16, -1.0, -1.0, 3.6], [6, 18]), watch('Vault', 'base', [17, 16, -1.2, -1.2, 2.75], [18, 18]), watch('Loading dock', 'base', [23, 12, 1.2, 1.2, 4.4], [21, 10]), watch('Cave', 'base', [15, 7, -1.1, -1.1, 3.4], [17, 9]), { ...watch('The deep', 'base', [23, 5, 1.0, 0.9, -2.9], [20, 9]), ty: -6.5 },
   watch('Depot west', 'depot', [1, 24, -1.2, -1.2, 4.2], [5, 30]), watch('Depot east', 'depot', [11, 34, 1.2, 1.2, 4.8], [7, 28]), watch('Cistern', 'tunnels', [15, 24, -1.1, -1.1, 3.8], [18, 27]), watch('Pump room', 'tunnels', [24, 42, 1.2, 1.2, 3.7], [21, 39]),
 ];
 for (const c of CAMERAS) models.push({ m: 'cctv', x: c.x, y: c.y, z: c.z, r: Math.round(Math.atan2(c.tx - c.x, c.tz - c.z) / (Math.PI / 2) * 2) / 2, s: 1 });
@@ -262,11 +295,17 @@ function pushBox(p, r, x0, y0, z0, x1, y1, z1) {
 /** Pushes the sphere `p` (radius r) out of the mine's surfaces. `extra` is a list of moving boxes. */
 export function collide(p, r, extra) {
   hitInfo.hit = false; hitInfo.nx = hitInfo.ny = hitInfo.nz = 0;
-  if (p.y < r) { p.y = r; hitInfo.hit = true; hitInfo.ny++; }
-  const i = toI(p.x), j = toJ(p.z);
+  const i = toI(p.x), j = toJ(p.z), own = lowAt(i, j);
+  if (own && (own.open || !ceilAt(i, j) || p.y < own.c / 2)) {                // on the ground below, which may slope
+    const s = (own.y1 - own.y0) / CELL, k = 1 / Math.sqrt(1 + s * s), d = (p.y - lowY(own, i, j, p.x, p.z)) * k;
+    if (d < r) { const m = r - d; p.y += m * k; if (own.dir === 'x') { p.x -= m * s * k; hitInfo.nx -= s * k; } else { p.z -= m * s * k; hitInfo.nz -= s * k; } hitInfo.hit = true; hitInfo.ny += k; }
+  } else if (p.y < r) { p.y = r; hitInfo.hit = true; hitInfo.ny++; }
   for (let b = j - 1; b <= j + 1; b++) for (let a = i - 1; a <= i + 1; a++) {
-    const h = ceilAt(a, b), x0 = (a - W / 2) * CELL, z0 = (b - MID) * CELL;
-    pushBox(p, r, x0, h > 0 ? h : -50, z0, x0 + CELL, 60, z0 + CELL);
+    const h = ceilAt(a, b), x0 = (a - W / 2) * CELL, z0 = (b - MID) * CELL, x1 = x0 + CELL, z1 = z0 + CELL, L = lowAt(a, b);
+    if (!L) { pushBox(p, r, x0, h > 0 ? h : -50, z0, x1, 60, z1); if (h > 0 && p.y < r) pushBox(p, r, x0, -50, z0, x1, 0, z1); continue; }
+    if (h > 0) pushBox(p, r, x0, h, z0, x1, 60, z1);
+    if (!L.open) pushBox(p, r, x0, L.c, z0, x1, h > 0 ? 0 : 60, z1);
+    if (a !== i || b !== j) pushBox(p, r, x0, -50, z0, x1, Math.min(L.y0, L.y1), z1);
   }
   const list = hash.get(j * W + i);
   if (list) for (const b of list) pushBox(p, r, b.x0, b.y0, b.z0, b.x1, b.y1, b.z1);
@@ -276,6 +315,9 @@ export function collide(p, r, extra) {
 
 /** Straight line through open cells and doorways? Walls and low ceilings block it; furniture does not. */
 export function los(ax, ay, az, bx, by, bz) {
+  if (ay < -0.6 || by < -0.6) {                                          // under the ground there are no doors, only rock
+    const m = Math.ceil(Math.hypot(bx - ax, by - ay, bz - az) / 0.3) || 1; for (let s = 0; s <= m; s++) { const t = s / m; if (!openAt(ax + (bx - ax) * t, ay + (by - ay) * t, az + (bz - az) * t, 0.1)) return false; } return true;
+  }
   const dx = bx - ax, dy = by - ay, dz = bz - az, n = Math.ceil(Math.hypot(dx, dz) / 0.3) || 1;
   let pi = toI(ax), pj = toJ(az);
   for (let s = 0; s <= n; s++) {
@@ -303,8 +345,8 @@ export function clear(ax, az, bx, bz, w = 0.4) {
 export const blocked = new Uint8Array(W * D);
 for (let j = 0; j < D; j++) for (let i = 0; i < W; i++) {
   const x = cellX(i), z = cellZ(j);
-  if (!ceilAt(i, j)) blocked[j * W + i] = 1;
-  for (const b of props) if (b.y0 < 1.4 && x > b.x0 - 0.42 && x < b.x1 + 0.42 && z > b.z0 - 0.42 && z < b.z1 + 0.42) blocked[j * W + i] = 1;
+  if (!ceilAt(i, j) || LOW.get(j * W + i)?.open) blocked[j * W + i] = 1;
+  for (const b of props) if (b.y0 < 1.4 && b.y1 > 0 && x > b.x0 - 0.42 && x < b.x1 + 0.42 && z > b.z0 - 0.42 && z < b.z1 + 0.42) blocked[j * W + i] = 1;
 }
 export const walkable = (i, j, monster) => i >= 0 && j >= 0 && i < W && j < D && !blocked[j * W + i] && (!monster || (ceilAt(i, j) > VENT && !roomIn(i, j)?.safe && !(i === 24 && j === 10)));
 export function nearestOpen(x, z, tall) {
@@ -366,6 +408,7 @@ const TUBE = [0.62, 0.86, 0.7], SICK = [0.5, 0.8, 0.42], RED = [1, 0.1, 0.06], W
 export const LAMPS = [
   L(11, 11, 3.35, 9, WARM, 0, { s: 1 }), L(13, 11, 3.35, 9, WARM, 0, { s: 1 }), L(11, 8, 3.35, 7, WARM, 0, { s: 1 }), L(13, 8, 3.35, 7, WARM, 0, { s: 1 }),
   L(8, 11, 3.15, 8, WARM, 0, { s: 1 }), L(8, 13, 3.15, 8, [1, 0.8, 0.72], 0, { s: 1 }), L(16, 8, 3.3, 9, [1, 0.62, 0.3], 0, { s: 1, tube: 0 }),
+  ...[[18, 8, -1.75, 7], [20, 8, -2.6, 10], [22, 4, -2.9, 9], [20, 5, -2.9, 8], [22, 11, -2.9, 9], [21, 14, -4.9, 6], [18, 16, -4.4, 9], [22, 17, -4.4, 10], [20, 19, -4.6, 9], [18, 19, -4.6, 7]].map(([i, j, y, r]) => L(i, j, y, r + 2.5, [1, 0.6, 0.28], 0, { s: 1, tube: 0 })), L(13, 18, -5.9, 8, [0.35, 0.55, 1], 0, { s: 1, tube: 0 }),
   L(11, 21, 3.15, 8, WARM, 0, { s: 1, x: -0.4 }), L(12, 21, 3.15, 8, WARM, 0, { s: 1, x: 0.4 }), L(11, 22, 3.15, 8, WARM, 0, { s: 1, x: -0.4 }), L(12, 22, 3.15, 8, WARM, 0, { s: 1, x: 0.4 }),
   L(6, 6, 2.92, 6.5, TUBE, 1), L(12, 6, 2.92, 6, WARM), L(20, 6, 2.92, 6, SICK, 1), L(7, 14, 2.92, 6, SICK, 1), L(12, 14, 2.92, 6, RED), L(20, 14, 2.92, 6.5, TUBE, 1),
   L(5, 9, 2.92, 5.5, RED, 0, { dir: 'z' }), L(18, 11, 2.92, 5.5, TUBE, 1, { dir: 'z' }), L(18, 15, 2.7, 4, [1, 0.6, 0.15], 0, { tube: 0 }),
@@ -391,5 +434,6 @@ export const SIGNS = [
   { t: 'stay in the light', x: cellX(14) + 1.38, y: 1.7, z: cellZ(11), n: 'w', w: 2, k: 'scrawl' }, { t: 'it only moves when you blink', x: cellX(16), y: 1.6, z: cellZ(14) + 1.38, n: 'n', w: 2.4, k: 'scrawl' },
   { t: 'nobody was discharged', x: cellX(20), y: 1.6, z: cellZ(6) + 1.38, n: 'n', w: 2.5, k: 'scrawl' }, { t: 'he is still on the ward', x: cellX(9), y: 1.6, z: cellZ(14) + 1.38, n: 'n', w: 2.4, k: 'scrawl' },
   { t: 'it wears their faces', x: cellX(18) + 1.38, y: 1.6, z: cellZ(9), n: 'w', w: 2.3, k: 'scrawl' }, { t: 'do not fall asleep', x: cellX(5) + 1.38, y: 1.6, z: cellZ(8), n: 'w', w: 2.2, k: 'scrawl' },
+  { t: 'The deep', x: cellX(17) + 1.32, y: -0.72, z: cellZ(8), n: 'w', w: 1.5, k: 'warn' }, { t: 'keep digging', x: cellX(19) - 1.3, y: -5.2, z: cellZ(7) + 0.2, n: 'e', w: 1.8, k: 'scrawl' }, { t: 'it sleeps under the ward', x: cellX(19) - 0.3, y: -7.4, z: cellZ(18) - 1.3, n: 's', w: 2.2, k: 'scrawl' },
   { t: 'we dug too far', x: cellX(5) - 1.38, y: 1.6, z: cellZ(12), n: 'e', w: 2, k: 'scrawl' },
 ];

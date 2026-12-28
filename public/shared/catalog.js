@@ -96,7 +96,16 @@ const B = ['Mole', 'Pick', 'Lantern', 'Canary', 'Boot', 'Shovel', 'Badger', 'Peb
 export function makeName(rand = Math.random) {
   return A[Math.floor(rand() * A.length)] + B[Math.floor(rand() * B.length)] + Math.floor(10 + rand() * 90);
 }
-export const cleanName = n => (typeof n === 'string' && new RegExp(`^(${A.join('|')})(${B.join('|')})[1-9][0-9]$`).test(n) ? n : makeName());
+/** A name somebody typed: 3 to 12 capitals and numbers, nothing nasty, and nothing that pretends to be staff. The server checks this, so it cannot be got round. */
+const NASTY = 'FUCK FUK FCK SHIT CUNT BITCH NIGG NIGA NGGR FAG DYKE TRANNY RETARD RAPE RAPIST PEDO PAEDO NAZI HITLER KKK PORN SEX DICK COCK PENIS PUSSY VAGINA WHORE SLUT CUM BOOB TITS WANK TWAT BASTARD ANAL ANUS CHINK SPIC KIKE COON PAKI JIZZ DILDO HORNY MOLEST SUICIDE KILLURSELF KYS ISIS'.split(' '), TITLES = /^(THE|REAL)?(OWNER|STAFF|ADMIN|MODERATOR|MOD)[0-9]*$/;
+export function okName(n) {
+  if (typeof n !== 'string' || !/^[A-Z0-9]{3,12}$/.test(n)) return false;
+  n = n.replace('SSEX', 'S');      // Essex and Sussex are fine
+  const plain = n.replace(/[013457894]/g, c => ({ 0: 'O', 1: 'I', 3: 'E', 4: 'A', 5: 'S', 7: 'T', 8: 'B', 9: 'G' })[c]), once = plain.replace(/(.)\1+/g, '$1'), hit = l => l.some(w => n.includes(w) || plain.includes(w) || once.includes(w.replace(/(.)\1+/g, '$1')) && w.length > 3);
+  return !hit(NASTY) && !TITLES.test(n) && !TITLES.test(plain);
+}
+const MADE = new RegExp(`^(${A.join('|')})(${B.join('|')})[1-9][0-9]$`);
+export const cleanName = n => (typeof n === 'string' && (MADE.test(n) || okName(n)) ? n : makeName());
 
 /** Private codes: three to eight letters or digits, chosen by the players. */
 export const cleanCode = c => { const s = String(c ?? '').toUpperCase().replace(/[^A-Z0-9]/g, ''); return s.length >= 3 && s.length <= 8 ? s : null; };
