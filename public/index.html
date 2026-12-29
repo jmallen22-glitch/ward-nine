@@ -5,6 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ward Nine for Meta Quest</title>
 <meta name="description" content="Get Ward Nine, a multiplayer VR horror game set in an abandoned hospital.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://ward-nine.onrender.com/">
+<meta property="og:title" content="Ward Nine, free VR horror for Meta Quest">
+<meta property="og:description" content="Run with your arms, bring your friends, and do not get caught. A free multiplayer horror game in an abandoned hospital.">
+<meta property="og:image" content="https://ward-nine.onrender.com/site/share.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A monster with antlers chasing two players down a hospital corridor">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/icons/icon-192.png">
 <style>
 @font-face { font-family: Stencil; src: url(/site/stencil.woff2) format("woff2"); font-weight: 100 900; font-display: swap }
@@ -27,7 +36,7 @@ a:focus-visible { outline: .3rem solid var(--ink); outline-offset: .3rem }
 .get > div > p { max-width: 48ch; margin: 1.1rem 0 0 } .get a:not(.sign), footer a { color: inherit; text-underline-offset: .2em }
 [hidden] { display: none !important }
 .shots { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem }
-.shots img { display: block; width: 100%; height: 100%; object-fit: cover; border: .5rem solid var(--iron); background: var(--iron) } .shots img:first-child { grid-column: 1 / -1 }
+.shots img { display: block; width: 100%; height: 100%; object-fit: cover; border: .5rem solid var(--iron); background: var(--iron) } .shots .film { grid-column: 1 / -1; display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; border: .5rem solid var(--iron); background: var(--iron) } .shots .film:focus-visible { outline: .3rem solid var(--ink); outline-offset: .3rem }
 .help { display: grid; grid-template-columns: 3fr 2fr; gap: 2rem 4rem; padding: clamp(3rem, 6vw, 5rem) 0 }
 h2 { font-size: clamp(1.8rem, 3.6vw, 2.5rem); font-weight: 600; margin: 0 0 1rem }
 .help ol { margin: 0; padding-left: 1.4em } .help li { margin-bottom: .7rem; padding-left: .3em; max-width: 52ch } .help p { margin: 0 0 1rem; max-width: 42ch }
@@ -50,9 +59,11 @@ footer p { display: inline-block; margin: 0; padding: .8rem 1.2rem; background: 
     <p id="now" role="status"></p>
   </div></section>
   <div class="in shots">
-    <img src="/site/ward.jpg" width="1280" height="600" alt="The main room of the hospital: green and cream walls, a checked floor and a reception desk">
-    <img src="/site/monsters.jpg" width="730" height="540" loading="lazy" alt="Five small monster statues on stands in a tiled room">
-    <img src="/site/cave.jpg" width="920" height="500" loading="lazy" alt="A dark cave with glowing ore in the walls and a machine that buys it">
+    <video class="film" controls playsinline preload="none" poster="/site/poster.jpg" width="1280" height="720" aria-label="Ward Nine trailer, 28 seconds, with jump scares"><source src="/site/trailer.mp4" type="video/mp4"></video>
+    <img src="/site/chase.jpg" width="1280" height="720" loading="lazy" alt="Two players running down a corridor with an antlered monster behind them">
+    <img src="/site/ward.jpg" width="1280" height="600" loading="lazy" alt="Three players running across the main room of the hospital">
+    <img src="/site/monsters.jpg" width="1000" height="562" loading="lazy" alt="Seven monsters standing in a row in the main room">
+    <img src="/site/cave.jpg" width="1000" height="562" loading="lazy" alt="A player in a dark cave with glowing ore and blue crystals">
   </div>
   <div class="in help">
     <section id="install" hidden><h2>Install the download</h2>

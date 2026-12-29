@@ -17,7 +17,7 @@ const MAX_CLIENTS = +process.env.MAX_CLIENTS || 400;
 const MAX_PER_IP = +process.env.MAX_PER_IP || 24;
 const ORIGINS = (process.env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);   // empty: any
 const PUBLIC = fileURLToPath(new URL('../public', import.meta.url));
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.woff2': 'font/woff2', '.css': 'text/css' };
+const TYPES = { '.mp4': 'video/mp4', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.woff2': 'font/woff2', '.css': 'text/css' };
 
 // The website's download button. INVITE_URL is Meta's own invite link. DOWNLOAD_URL is where the app file is kept, or put WardNine.apk in public/
 const link = v => { try { const u = new URL(v); return u.protocol === 'https:' ? u.href : ''; } catch { return ''; } }, INVITE = link(process.env.INVITE_URL), DOWNLOAD = link(process.env.DOWNLOAD_URL), APK = join(PUBLIC, 'WardNine.apk');
@@ -166,6 +166,12 @@ const server = http.createServer(async (req, res) => {
     if (file !== PUBLIC && !file.startsWith(PUBLIC + sep)) throw 0;
     if ((await stat(file)).isDirectory()) file = join(file, 'index.html');
     const body = await readFile(file), vendor = file.includes(`${sep}vendor${sep}`);
+    // A video is asked for in pieces. Without this it cannot be played on some headsets and phones
+    const part = extname(file) === '.mp4' && /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || '');
+    if (part) {
+      const from = +part[1], to = Math.min(part[2] ? +part[2] : body.length - 1, body.length - 1); if (from > to) { res.writeHead(416, { 'content-range': `bytes */${body.length}` }); return res.end(); }
+      res.writeHead(206, { 'content-type': 'video/mp4', 'accept-ranges': 'bytes', 'content-range': `bytes ${from}-${to}/${body.length}`, 'content-length': to - from + 1, 'cache-control': 'public, max-age=86400' }); return res.end(req.method === 'HEAD' ? undefined : body.subarray(from, to + 1));
+    }
     res.writeHead(200, {
       'content-type': TYPES[extname(file)] || 'application/octet-stream', 'x-content-type-options': 'nosniff',
       'cache-control': vendor ? 'public, max-age=604800' : 'no-cache', 'permissions-policy': 'xr-spatial-tracking=(self), microphone=(self)',
