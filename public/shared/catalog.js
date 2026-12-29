@@ -92,7 +92,7 @@ export const MODS = [
   { id: 'fly', pack: 'plus', name: 'Fly', tip: 'Hold A (VR) or F' },
   { id: 'arms', pack: 'plus', name: 'Long arms', tip: 'Double reach' },
   { id: 'plats', pack: 'plus', name: 'Platforms', tip: 'Grip, or hold E' },
-  { id: 'esp', pack: 'plus', name: 'See through walls', tip: 'Marks everyone' },
+  { id: 'esp', pack: 'plus', name: 'See through walls', tip: 'A box around everyone' },
   { id: 'giant', pack: 'plus', name: 'Giant', tip: 'Fills a corridor' },
   { id: 'quiet', pack: 'plus', name: 'Silent', tip: 'Monsters cannot hear you' },
   { id: 'noclip', pack: 'max', name: 'Noclip', tip: 'Walk through walls' },
