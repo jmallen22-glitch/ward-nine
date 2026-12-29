@@ -131,7 +131,8 @@ function enter(ws, m) {
   e.joining = ws;                         // join() speaks to the player before it returns their id
   const id = e.room.join({ name: m.name, look: m.look, want: m.want, kind: m.kind, xp: m.xp });
   e.joining = null; e.clients.set(id, ws); e.empty = 0;
-  ws.pid = id; ws.entry = e; if (ws.staff) e.room.players.get(id).staff = ws.level; if (newer('1.9', ws.ver || '1.3')) e.room.players.get(id).old = true; if (newer('2.0', ws.ver || '1.3')) e.room.players.get(id).old2 = true; if (newer('2.1', ws.ver || '1.3')) e.room.players.get(id).old3 = true;
+  ws.pid = id; ws.entry = e; if (ws.staff) e.room.players.get(id).staff = ws.level; if (newer('1.9', ws.ver || '1.3')) e.room.players.get(id).old = true; if (newer('2.0', ws.ver || '1.3')) e.room.players.get(id).old2 = true; if (newer('2.0', ws.ver || '1.3')) e.room.players.get(id).old3 = true;      // 2.1 went out calling itself 2.0, so anything that says 2.0 gets the new way of taking hold
+
   e.room.roster();
   if (newer(LATEST, ws.ver || '1.3')) setTimeout(() => push(ws, JSON.stringify({ t: 'ev', e: 'say', s: `Version ${LATEST} is out. Get it at ward-nine.onrender.com` })), 7000);
 }
