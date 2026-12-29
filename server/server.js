@@ -10,7 +10,7 @@ import { WebSocketServer } from 'ws';
 import { Room, RULES, TICK } from '../public/shared/room.js';
 import { cleanCode } from '../public/shared/catalog.js';
 
-const LATEST = process.env.LATEST || '1.5';      // the version on the website. Older games are told about it
+const LATEST = process.env.LATEST || '1.6';      // the version on the website. Older games are told about it
 const newer = (a, b) => { const [x, y] = [a, b].map(v => v.split('.').map(Number)); return x[0] > y[0] || (x[0] === y[0] && x[1] > y[1]); };
 const PORT = +process.env.PORT || 8080;
 const MAX_CLIENTS = +process.env.MAX_CLIENTS || 400;
@@ -52,6 +52,7 @@ const newPass = level => { const s = ' MCO'[level] + Array.from({ length: 7 }, (
 const checkPass = k => { if (!PASS.test(k)) return null; const s = k.slice(0, 8); return !gone.has(s) && timingSafeEqual(Buffer.from(sign(s)), Buffer.from(k.slice(8))) ? { pass: s, level: 'MCO'.indexOf(s[0]) + 1 } : null; };
 let gone = new Set(); try { const l = JSON.parse(readFileSync(MODS_FILE, 'utf8')); if (Array.isArray(l.gone)) gone = new Set(l.gone); } catch { /* no pass has been taken back yet */ }
 function saveGone() { try { mkdirSync(dirname(MODS_FILE), { recursive: true }); writeFileSync(MODS_FILE, JSON.stringify({ gone: [...gone] })); } catch (e) { console.warn('Could not save the list of cancelled passes', e.message); } }
+const reports = [];                 // the last 40, newest first. Kept in memory only, like bans
 const tries = new Map();            // address -> [failed staff logins, time they are forgotten]
 const VOICE_RANGE = 26;             // metres
 
@@ -63,13 +64,16 @@ function openRoom(o, wanted) {
     if (id === null) for (const ws of e.clients.values()) push(ws, s); else push(e.clients.get(id) || e.joining, s);
   } });
   // A report always reaches the log (and REPORT_WEBHOOK, if set). When enough of the room agrees, the person is removed.
-  e.room.onReport = (p, by, remove) => {
-    const note = { at: new Date().toISOString(), room: code, reported: p.name, by: by.name, removed: remove };
+  e.room.onReport = (p, by, remove, why) => {
+    reports.unshift({ name: p.name, by: by.name, why, room: code, at: Date.now(), out: remove }); reports.length = Math.min(reports.length, 40);
+    const note = { at: new Date().toISOString(), room: code, reported: p.name, by: by.name, why, removed: remove };
     console.warn('report', JSON.stringify(note));
-    if (process.env.REPORT_WEBHOOK) fetch(process.env.REPORT_WEBHOOK, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: `Report in ${code}: ${p.name} by ${by.name}${remove ? ' (removed)' : ''}`, ...note }) }).catch(() => {});
+    if (process.env.REPORT_WEBHOOK) fetch(process.env.REPORT_WEBHOOK, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: `Report in ${code}: ${p.name} by ${by.name}, ${why}${remove ? ' (removed)' : ''}`, ...note }) }).catch(() => {});
     const ws = e.clients.get(p.id);
     if (remove && ws) { ban(ws, p.name, 'Reports', BAN_MS); err(ws, 'You were removed after reports from other players'); setTimeout(() => ws.close(1008, 'Removed'), 100); }
   };
+  // Staff can read the latest reports from every room
+  e.room.onReports = by => { const me = e.clients.get(by.id); if (me?.level) push(me, JSON.stringify({ t: 'reports', list: reports.map(r => ({ ...r, at: undefined, mins: Math.floor((Date.now() - r.at) / 60000) })) })); };
   // The owner can see who is banned, in every room, and let anyone back in. Addresses are never sent
   e.room.onBans = (by, a, k) => {
     const me = e.clients.get(by.id); if (!me || !(me.level >= 2)) return;

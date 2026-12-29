@@ -151,3 +151,11 @@ test('the owner can bring a co-owner and make them the monster, but not the othe
   r.handle(a.id, { t: 'staff', a: 'start', id: b.id }); assert.equal(b.role, 'monster'); assert.equal(a.role, 'miner');
   const who = new Set(); for (let i = 0; i < 60; i++) { const q = new Room({ code: 'T', bots: false, send() {} }); const x = [q.join({}), q.join({})].map(i => q.players.get(i)); x.forEach(p => { p.staff = 2; }); q.handle(x[0].id, { t: 'staff', a: 'start' }); who.add(x.findIndex(p => p.role === 'monster')); } assert.equal(who.size, 2, 'either of two staff can be picked');
 });
+
+test('one report counts once, says why, reaches the staff, and never removes staff', () => {
+  const log = [], out = [], r = new Room({ code: 'T', bots: false, send: (id, m) => log.push([id, m]) }); r.onReport = (p, by, gone, why) => out.push([p.name, by.name, gone, why]); const [a, b, c] = ['ANN', 'BEN', 'CAT'].map(name => r.players.get(r.join({ name }))); a.staff = 3;
+  r.handle(b.id, { t: 'report', id: c.id, why: 'Cheating' }); r.handle(b.id, { t: 'report', id: c.id, why: 'Cheating' }); assert.deepEqual(out, [['CAT', 'BEN', false, 'Cheating']]); assert.ok(log.some(([id, m]) => id === a.id && m.s === 'BEN reported CAT: Cheating')); assert.ok(!log.some(([id, m]) => id === c.id && /reported/.test(m.s || '')), 'the one who was reported is not told');
+  r.handle(a.id, { t: 'report', id: c.id, why: ['x'] }); assert.deepEqual(out[1], ['CAT', 'ANN', true, 'No reason given']);
+  r.handle(b.id, { t: 'report', id: a.id, why: 'Bad name' }); r.handle(c.id, { t: 'report', id: a.id, why: 'Bad name' }); assert.ok(out.slice(2).every(x => !x[2]), 'staff cannot be voted out');
+  let asked = 0; r.onReports = () => asked++; r.handle(b.id, { t: 'staff', a: 'reports' }); assert.equal(asked, 0); r.handle(a.id, { t: 'staff', a: 'reports' }); assert.equal(asked, 1);
+});

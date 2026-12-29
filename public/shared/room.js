@@ -1,7 +1,7 @@
 // One room. Most of the time people roam the base for loot while the monsters roam for them ('roam').
 // Somebody can also start a round of Be the Monster ('hunt') on one of three maps. Runs on the server; solo play in Unity has a C# copy.
 import * as M from './map.js';
-import { cleanLook, cleanName, okName, makeName, randomLook, MODS, MOD_IDS, MONSTERS, monster, levelOf, MODES, SOUNDS } from './catalog.js';
+import { cleanLook, cleanName, okName, makeName, randomLook, MODS, MOD_IDS, MONSTERS, monster, levelOf, MODES, SOUNDS, REASONS } from './catalog.js';
 
 export const RULES = {
   hunt: 180, results: 9, downTime: 6, reviveTime: 1.2, headStart: 10, callHunt: 25, voted: 3, huntGap: 60,
@@ -87,7 +87,7 @@ export class Room {
     if (m.t === 's') return this.onState(p, m);
     if (m.t === 'act') return this.onAct(p, m);
     if (m.t === 'look') { p.look = cleanLook(m.look); return this.roster(); }
-    if (m.t === 'report') return this.report(p, m.id);
+    if (m.t === 'report') return this.report(p, m.id, m.why);
     if (m.t === 'want') { p.want = !!m.on; if (m.kind) p.kind = this.allowed(p, m.kind); return; }
     if (m.t === 'name') { const n = cleanName(m.name); if (n !== m.name) return this.send(p.id, { t: 'ev', e: 'say', s: 'That name is not allowed. Try another one' }); p.name = n; return this.roster(); }
     if (m.t === 'mine') return this.mine(p, m.id);
@@ -137,6 +137,7 @@ export class Room {
     if (a === 'freeze') { this.frozen = !this.roomMods.has('freeze'); if (!this.frozen) for (const h of this.humans) h.roomOn = (h.roomOn || []).filter(x => x !== 'freeze'); this.mixMods(); return this.roster(); }
     if (a === 'coown' && p.staff === 3 && q && !q.bot && q !== p) return this.onModerate?.(p, q, a);
     if ((a === 'promote' || a === 'demote') && p.staff >= 2 && q && p.staff > q.staff && !q.bot && q !== p) return this.onModerate?.(p, q, a);
+    if (a === 'reports') return this.onReports?.(p);
     if ((a === 'bans' || a === 'unban') && p.staff >= 2) return this.onBans?.(p, a, m.k);
     if (p.staff >= 2) {      // the owner's own page
       const all = this.humans.filter(h => h !== p), who = m.all ? all : q && !q.bot && q !== p ? [q] : [];
@@ -150,12 +151,12 @@ export class Room {
     if (['kick', 'ban', 'mute'].includes(a) && q && !q.bot && (!q.staff || p.staff > q.staff)) { if (a === 'ban') this.ev({ e: 'banned', id: q.id, p: [r2(q.x), r2(q.y), r2(q.z)] }); this.onModerate?.(p, q, a, m.mins); }
   }
   /** Two different people, and at least half of those present, reporting someone removes them. The server decides what that means. */
-  report(by, id) {
+  report(by, id, why) {
     const p = this.players.get(id);
-    if (!p || p.bot || p === by) return;
-    p.reports.add(by.id);
+    if (!p || p.bot || p === by || p.reports.has(by.id)) return;
+    p.reports.add(by.id); why = REASONS.includes(why) ? why : 'No reason given'; for (const h of this.humans) if (h.staff && h !== by && h !== p) this.send(h.id, { t: 'ev', e: 'say', s: `${by.name} reported ${p.name}: ${why}` });
     const others = this.humans.filter(q => q !== p), n = others.filter(q => p.reports.has(q.id)).length;
-    this.onReport?.(p, by, n >= 2 && n * 2 >= others.length);
+    this.onReport?.(p, by, !p.staff && n >= 2 && n * 2 >= others.length, why);
   }
   /** One blow of the pickaxe. Five break a lump of ore, and it grows back. */
   mine(p, id) {

@@ -155,6 +155,29 @@ const table = (i, j, ox, oz, swap) => { put('x', i, j, ox, oz, 0.76, 0.76, 0.12,
 const counter = (i, j, ox, oz, swap) => { put('x', i, j, ox, oz, 0, 2.4, 0.92, 0.8, swap); mdl('counter', i, j, ox, oz, 0, swap ? 1 : 0); };
 const barrel = (i, j, ox, oz) => { put('x', i, j, ox, oz, 0, 0.56, 0.88, 0.56); mdl('barrel', i, j, ox, oz); };
 
+// More hospital: things to climb over, hide behind and worry about
+const bench = (i, j, ox, oz, r) => { put('x', i, j, ox, oz, 0.36, 1.86, 0.1, 0.5, r % 2); const [fx, fz] = [[0, 1], [1, 0], [0, -1], [-1, 0]][r]; put('x', i, j, ox - fx * 0.21, oz - fz * 0.21, 0.46, 1.8, 0.46, 0.08, r % 2); mdl('bench', i, j, ox, oz, 0, r); };
+const wheelchair = (i, j, ox, oz, r) => { put('x', i, j, ox, oz, 0, 0.6, 0.5, 0.6); const [fx, fz] = [[0, 1], [1, 0], [0, -1], [-1, 0]][r]; put('x', i, j, ox - fx * 0.2, oz - fz * 0.2, 0.5, 0.46, 0.48, 0.08, r % 2); mdl('wheelchair', i, j, ox, oz, 0, r); };
+const drip = (i, j, ox, oz, r = 0) => { put('x', i, j, ox, oz, 0, 0.1, 1.9, 0.1); mdl('dripstand', i, j, ox, oz, 0, r); };
+const foldscreen = (i, j, ox, oz, r) => { put('x', i, j, ox, oz, 0, 1.76, 1.72, 0.1, r % 2); mdl('foldscreen', i, j, ox, oz, 0, r); };
+const curtain = (i, j, ox, oz, r) => { put('x', i, j, ox, oz, 0.35, 1.7, 1.9, 0.06, r % 2); mdl('curtain', i, j, ox, oz, 0, r); };
+const trolley = (i, j, ox, oz, r = 0) => { put('x', i, j, ox, oz, 0, 0.74, 0.9, 0.48, r % 2); mdl('trolley', i, j, ox, oz, 0, r); };
+const sink = (i, j, ox, oz, r) => { const [fx, fz] = [[0, 1], [1, 0], [0, -1], [-1, 0]][r]; put('x', i, j, ox + fx * 0.23, oz + fz * 0.23, 0.72, 0.58, 0.2, 0.44, r % 2); mdl('sink', i, j, ox, oz, 0, r); };
+const bin = (i, j, ox, oz) => { put('x', i, j, ox, oz, 0, 0.3, 0.55, 0.3); mdl('bin', i, j, ox, oz); };
+const clock = (i, j, ox, y, oz, r) => mdl('wallclock', i, j, ox, oz, y, r), papers = (i, j, ox, oz, r = 0) => mdl('papers', i, j, ox, oz, 0, r);
+// Main room
+drip(10, 9, -0.2, -1.05); trolley(10, 9, -0.95, -1.5); foldscreen(10, 9, 0.28, -0.35, 1); wheelchair(10, 8, 0.75, -0.75, 0); sink(13, 12, -1.22, 1.3, 2); bin(11, 8, -0.4, -1.12); clock(12, 8, 1.62, 2.3, -1.31, 0); papers(11, 8, 0.7, -0.1, 1); papers(14, 9, -0.6, -0.9);
+// Corridors
+bench(16, 6, -0.4, 1.02, 2); drip(11, 6, -0.95, -1.05); wheelchair(11, 6, -0.2, -0.95, 0); papers(8, 6, 0.2, 0.3); papers(17, 6, -0.4, -0.5, 2); trolley(6, 6, 0.6, -1.05); clock(10, 6, 0, 2.15, -1.37, 0); bin(21, 6, 0.4, 1.12);
+bench(10, 14, 0.4, -1.02, 0); wheelchair(16, 14, 0.2, 0.9, 2); drip(13, 14, 0.6, 1.1); papers(11, 14, 0.4, 0.4, 1); papers(20, 14, -0.3, 0.1); trolley(19, 14, 0.5, 1.05); papers(5, 9, 0.2, 0.5, 3); wheelchair(5, 11, -0.9, 0.4, 1); drip(18, 10, 1.05, -0.4); foldscreen(18, 11, 0.95, 0.2, 1); clock(7, 14, 0.5, 2.15, -1.37, 0);
+// The ward: curtains between the beds
+curtain(2, 1, 0.98, -0.35, 1); curtain(4, 1, -0.5, -0.35, 1); curtain(5, 1, 1.68, -0.35, 1); drip(3, 1, -0.35, -1.1); drip(6, 1, -0.15, -1.1); trolley(5, 1, -0.85, -1.05); wheelchair(3, 4, -0.5, 0.75, 2); foldscreen(6, 3, -0.2, 0.75, 0); sink(2, 3, -1.31, 0.6, 1); clock(4, 1, 0.2, 2.35, -1.37, 0); papers(4, 3, 0.3, 0.2); papers(3, 2, -0.2, 0.8, 1); bin(5, 4, -0.3, 1.1);
+// Control room, cold store, canteen, loading dock
+clock(21, 1, 0, 2.4, -1.37, 0); bin(23, 1, 0.9, -1.0); papers(21, 2, 0.4, 0.9); papers(22, 3, -0.5, -0.4, 2); trolley(2, 9, 0.8, 1.0, 1); sink(1, 10, -1.31, 0.4, 1); drip(3, 10, 0.95, 1.0);
+clock(11, 16, 0.2, 2.3, -1.37, 0); bin(12, 19, -0.1, 1.1); bench(10, 16, -0.2, -1.0, 0); papers(12, 18, 0.2, 0.9, 1); wheelchair(21, 12, 0.95, 0.9, 2); gurney(23, 9, -0.25, -1.0); papers(22, 12, -0.2, 0);
+// Staff room and the depot's office
+clock(15, 11, 0, 2.4, -1.31, 0); bin(16, 12, 1.0, 1.05); clock(3, 36, 0.4, 2.3, -1.37, 0); bin(5, 38, 0.9, 1.0); papers(3, 37, 0.5, 0.2); papers(4, 38, -1.0, -0.2, 2); wheelchair(2, 38, -0.78, 0.78, 1);
+
 // Be the Monster
 chair(9, 7, 0.6, -0.95, 0); locker(9, 9, 0.2, 1.12, 2, 2); barrel(7, 9, -0.95, 0.95); crate(7, 7, -0.9, -0.9, 0.8);
 // The keycard lies on one of these little crates
@@ -163,7 +186,7 @@ const KEY_CRATES = [[21, 2, 0.95, 0.2], [6, 2, 0.95, 0.3], [2, 9, -0.95, 0.4], [
 box('plaster', 0, 2.95, cellZ(9) + 0.7, CELL * 5, 0.45, 0.6);                                   // the dropped beam
 for (const i of [10, 13]) put('plaster', i, 9, 1.4, 0.7, 0, 0.5, 2.96, 0.5);
 shelf(13, 8, 0.6, -1.03); locker(14, 8, -0.4, -1.04, 1);
-chair(13, 12, 0.3, 0.95, 2); chair(13, 12, 0.95, 0.95, 2); gurney(14, 12, 0.05, 0.9); bed(10, 9, -0.8, -0.15);
+bench(13, 12, 0.5, 0.95, 2); gurney(14, 12, 0.05, 0.9); bed(10, 9, -0.8, -0.15);
 /** Loot goes in here and comes out as scrap. */
 export const SMELTER = spotAt(10, 12, 0.35, 1, 0.84, 2); put('x', 10, 12, 0.35, 0.84, 0, 1.2, 1.7, 0.95); mdl('smelter', 10, 12, 0.35, 0.84, 0, 2); locker(11, 12, -0.65, 1.04, 2, 2);
 /** Ore from the cave and the mine is weighed here and turned into gems. */

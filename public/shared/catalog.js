@@ -153,6 +153,8 @@ export const MONSTERS = [
 /** Ways to play Be the Monster. */
 export const MODES = ['classic', 'shift', 'duo', 'infect'];
 /** The soundboard, for the owner and co-owners. */
+/** Why somebody can be reported on the board. */
+export const REASONS = ['Cheating', 'Being mean', 'Bad name'];
 export const SOUNDS = [{ id: 'airhorn', name: 'Air horn' }, { id: 'boom', name: 'Boom' }, { id: 'boing', name: 'Boing' }, { id: 'drums', name: 'Ba dum tss' }, { id: 'trombone', name: 'Sad trombone' }, { id: 'quack', name: 'Quack' }, { id: 'whoopee', name: 'Whoopee' }, { id: 'laugh', name: 'Evil laugh' }, { id: 'applause', name: 'Applause' }, { id: 'crickets', name: 'Crickets' }, { id: 'scratch', name: 'Record scratch' }, { id: 'laser', name: 'Laser' }, { id: 'honk', name: 'Honk' }, { id: 'ghost', name: 'Ghost' }, { id: 'knock', name: 'Knock knock' }];
 export const monster = id => MONSTERS.find(m => m.id === id) || MONSTERS[0];
 /** Experience needed to go from one level to the next grows a little each time. */
