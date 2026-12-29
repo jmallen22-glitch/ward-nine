@@ -1,9 +1,14 @@
 Sounds in Ward Nine that were made by other people. Thank you to all of them.
 
 MUSIC ON THE SOUNDBOARD
-All of it is by Kevin MacLeod (incompetech.com), licensed under Creative Commons: By Attribution 4.0, https://creativecommons.org/licenses/by/4.0/
+All of it here is by Kevin MacLeod (incompetech.com), licensed under Creative Commons: By Attribution 4.0, https://creativecommons.org/licenses/by/4.0/
 Changes: cut to 45 seconds, made mono, and set to one loudness.
 "Monkeys Spinning Monkeys", "Sneaky Snitch", "Fluffing a Duck", "Spazzmatica Polka", "Hyperfun", "Hustle", "Scheming Weasel", "Club Seamus", "Cloud Dancer", "Le Grand Chase", "Farting Around", "Hillbilly Swing"
+
+PHONK ON THE SOUNDBOARD
+All of it is by Alex-Productions (https://onsound.eu/), from https://www.free-stock-music.com, licensed under Creative Commons: Attribution 3.0 Unported, https://creativecommons.org/licenses/by/3.0/
+Changes: cut to a loop of about 40 seconds, made mono, and set to one loudness.
+"Brazilian Phonk", "SLAY", "Metaphonk", "Phonk Execution", "Fury", "Badly"
 
 SCREAMS, collected by the C-Dogs SDL project (https://github.com/cxong/cdogs-sdl)
 Changes: an echo was added, and some were slowed down and mixed for the monsters.
