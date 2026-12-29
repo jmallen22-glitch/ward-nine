@@ -10,7 +10,7 @@ import { WebSocketServer } from 'ws';
 import { Room, RULES, TICK } from '../public/shared/room.js';
 import { cleanCode } from '../public/shared/catalog.js';
 
-const LATEST = process.env.LATEST || '2.0';      // the version on the website. Older games are told about it
+const LATEST = process.env.LATEST || '2.1';      // the version on the website. Older games are told about it
 const newer = (a, b) => { const [x, y] = [a, b].map(v => v.split('.').map(Number)); return x[0] > y[0] || (x[0] === y[0] && x[1] > y[1]); };
 const PORT = +process.env.PORT || 8080;
 const MAX_CLIENTS = +process.env.MAX_CLIENTS || 400;
@@ -131,7 +131,7 @@ function enter(ws, m) {
   e.joining = ws;                         // join() speaks to the player before it returns their id
   const id = e.room.join({ name: m.name, look: m.look, want: m.want, kind: m.kind, xp: m.xp });
   e.joining = null; e.clients.set(id, ws); e.empty = 0;
-  ws.pid = id; ws.entry = e; if (ws.staff) e.room.players.get(id).staff = ws.level; if (newer('1.9', ws.ver || '1.3')) e.room.players.get(id).old = true; if (newer('2.0', ws.ver || '1.3')) e.room.players.get(id).old2 = true;
+  ws.pid = id; ws.entry = e; if (ws.staff) e.room.players.get(id).staff = ws.level; if (newer('1.9', ws.ver || '1.3')) e.room.players.get(id).old = true; if (newer('2.0', ws.ver || '1.3')) e.room.players.get(id).old2 = true; if (newer('2.1', ws.ver || '1.3')) e.room.players.get(id).old3 = true;
   e.room.roster();
   if (newer(LATEST, ws.ver || '1.3')) setTimeout(() => push(ws, JSON.stringify({ t: 'ev', e: 'say', s: `Version ${LATEST} is out. Get it at ward-nine.onrender.com` })), 7000);
 }
@@ -203,6 +203,7 @@ wss.on('connection', ws => {
       if (m.t === 'enter') { if (ws.tokens > 8) { ws.tokens -= 8; enter(ws, m); } }
       else if (m.t === 'leave') leave(ws);
       else if (m.t === 'mute') { if (ws.muted.size < 64 && Number.isInteger(m.id)) m.on ? ws.muted.add(m.id) : ws.muted.delete(m.id); }
+      else if (m.t === 'tune' && ws.gag) push(ws, JSON.stringify({ t: 'ev', e: 'say', s: 'Staff have muted you' }));
       else if (m.t === 'staff' && m.a === 'login') staffLogin(ws, m.key);
       else if (m.t === 'ping') { push(ws, JSON.stringify({ t: 'pong', c: m.c })); speed(ws, m); }
       else if (m.t === 'oops') { if ((ws.oops = (ws.oops || 0) + 1) <= 4) console.warn('game problem', JSON.stringify({ ver: ws.ver, what: String(m.s || '').replace(/[^\x20-\x7e]/g, ' ').slice(0, 500) })); }

@@ -1,10 +1,10 @@
 // One room. Most of the time people roam the base for loot while the monsters roam for them ('roam').
 // Somebody can also start a round of Be the Monster ('hunt') on one of three maps. Runs on the server; solo play in Unity has a C# copy.
 import * as M from './map.js';
-import { cleanLook, cleanName, okName, makeName, randomLook, MODS, MOD_IDS, MONSTERS, monster, levelOf, MODES, SOUNDS, REASONS } from './catalog.js';
+import { cleanLook, cleanName, okName, makeName, randomLook, MODS, MOD_IDS, MONSTERS, monster, levelOf, MODES, SOUNDS, MUSIC, REASONS } from './catalog.js';
 
 export const RULES = {
-  hunt: 180, results: 9, downTime: 6, reviveTime: 1.2, headStart: 10, callHunt: 25, voted: 3, huntGap: 60,
+  hunt: 180, results: 9, downTime: 6, reviveTime: 1.2, headStart: 10, callHunt: 25, punches: 3, holdLong: 15, voted: 3, huntGap: 60,
   shriekEvery: 14, oreHits: 5, oreBack: 25, oreXp: 8, maxHumans: 20, oreBag: 40, gemsPerOre: 4, winXp: 60, liveXp: 40,
   loot: 18, carryLoot: 3, roamers: 3, worth: [15, 40], lootBack: 40, vaultBack: 240, friends: 2,
   bigBag: 5, traps: 2, trapHold: 7, trapLife: 240, fuse: 1.3, flashReach: 8, flashHold: 4.5, dummies: 4,
@@ -115,6 +115,7 @@ export class Room {
       return this.roster();
     }
     if (m.t === 'gear') return this.onGear(p, m);
+    if (m.t === 'tune') return this.onTune(p, m);
     if (m.t === 'sand') return this.onSand(p, m);
     if (m.t === 'monster') return this.askMonster(p, m);
     if (m.t === 'vote') return this.onVote(p, m);
@@ -146,8 +147,8 @@ export class Room {
   }
   tickDummy(q, dt) {
     q.stunT = Math.max(0, q.stunT - dt); q.slowT = Math.max(0, (q.slowT || 0) - dt);
-    if (q.st === 'down') { if (this.heldBy(q)) return; if ((q.downT -= dt) <= 0) { q.st = 'up'; q.torn = false; q.stunT = 0; this.place(q, M.ARENAS.depot.start); this.ev({ e: 'woke', id: q.id }); } return; }
-    if (q.stunT > 0) return; q.y = 0.85; q.f = 1; if (q.slowT > 0) dt *= 0.5;
+    if (q.st === 'down') { if (this.heldBy(q) && this.time0 - q.deadT < 20) return; if ((q.downT -= dt) <= 0) { q.st = 'up'; q.torn = false; q.bits = 0; q.hp = RULES.punches; q.stunT = 0; this.place(q, M.ARENAS.depot.start); this.ev({ e: 'woke', id: q.id }); } return; }
+    if (this.knock(q, dt) || q.stunT > 0) return; q.y = 0.85; q.f = 1; if (q.slowT > 0) dt *= 0.5;
     if (this.stuck(q, q.idle > 0 ? 0 : dt)) q.goal = q.path = null;
     if (q.idle > 0) { q.idle -= dt; q.yaw += Math.sin(this.time0 * 2 + q.id) * dt; }
     else if (!q.goal) { const [i, j] = this.pick(M.ARENAS.depot.patrol); q.goal = { x: M.cellX(i), z: M.cellZ(j) }; }
@@ -289,9 +290,16 @@ export class Room {
     if (m.n > 0 && !p.mods.has('quiet')) p.noise = Math.min(1, +m.n || 0);
   }
   held(p) { return this.phase === 'hunt' && p.role === 'monster' && this.time < RULES.headStart; }
+  /** The soundboard: a tune that goes on until it is stopped (k, or '' to stop), or one funny sound (s). */
+  onTune(p, m) {
+    if (p.st === 'out') return;
+    if (m.s !== undefined) { if (!SOUNDS.some(s => s.id === m.s) || this.time0 - (p.rang ?? -9) < (p.staff > 1 ? 0.5 : 3)) return; p.rang = this.time0; return this.ev({ e: 'sound', id: p.id, k: m.s }); }
+    if (m.k !== '' && !MUSIC.some(s => s.id === m.k) || this.time0 - (p.tuned ?? -9) < 0.6) return;
+    p.tuned = this.time0; this.ev({ e: 'tune', id: p.id, k: m.k });
+  }
   onAct(p, m) {
     if (p.st !== 'up' || this.phase === 'over') return;
-    if (m.a === 'hold' || m.a === 'rip') { if (p.role === 'monster' && !p.bot && !p.mask && !this.held(p) && (p.sand || this.phase === 'hunt')) this.onHold(p, m); return; }
+    if (m.a === 'hold' || m.a === 'rip' || m.a === 'punch') { if (p.role === 'monster' && !p.bot && !p.mask && !this.held(p) && !p.old3 && (p.sand || this.phase === 'hunt')) this.onHold(p, m); return; }
     if (p.role === 'monster' && !this.held(p) && p.stunT <= 0) {
       if (m.a === 'shriek' && p.cdShriek <= 0) { this.unmask(p); this.shriek(p); }
       if (m.a === 'power' && !(p.cdPower > 0)) { this.unmask(p); this.power(p); }
@@ -413,7 +421,7 @@ export class Room {
     let n = Math.floor(this.rand() * A.start.length);
     for (const p of this.players.values()) {
       if (p.hidden) continue; if (far && p.old2) { p.st = 'out'; p.lobby = false; p.vote = null; this.spawnAt(p, this.pick(M.SPAWNS)); this.send(p.id, { t: 'ev', e: 'say', s: 'Update the game to go to the Backrooms' }); continue; }
-      Object.assign(p, { free: false, hold: null, role: pack.has(p) ? 'monster' : 'miner', st: 'up', turned: false, downT: 0, revT: 0, stunT: 0, slowT: 0, powerT: 0, cdPower: 0, cdShriek: 12, cdGrab: 0, cdShift: 0, noise: 0, mask: null, want: false, lobby: false, vote: null, okx: undefined, okz: undefined });
+      Object.assign(p, { hp: RULES.punches, bits: 0, kv: null, free: false, torn: false, hold: null, role: pack.has(p) ? 'monster' : 'miner', st: 'up', turned: false, downT: 0, revT: 0, stunT: 0, slowT: 0, powerT: 0, cdPower: 0, cdShriek: 12, cdGrab: 0, cdShift: 0, noise: 0, mask: null, want: false, lobby: false, vote: null, okx: undefined, okz: undefined });
       this.spawnAt(p, pack.has(p) ? this.pick(A.monster) : A.start[n++ % A.start.length]); p.okx = p.x; p.okz = p.z; if (p.bot && pack.has(p)) p.cdPower = 6;
     }
     if (alone) this.layBack(hs.length);
@@ -434,14 +442,42 @@ export class Room {
       if (this.exitOpen && flat(p, E) < (p.bot ? 1.7 : 1.5)) { p.st = 'out'; p.free = true; this.dropLoot(p); this.ev({ e: 'escaped', id: p.id }); }
     }
   }
-  /** A monster holds on to somebody it has caught, and can pull them apart. m: which hands, 1 left, 2 right. */
+  /** Whether this monster could lay hands on them from where it stands. */
+  quarry(mo, q) { return !!q && (mo.sand ? q.dummy : q.role === 'miner' && !q.dummy && !q.hidden) && flat(mo, q) < RULES.holdReach * monster(mo.kind).reach; }
+  /** In a round and in the test room nobody dies of a touch. A monster takes hold (m: which hands, 1 left, 2 right; g: what each has hold of, 0 left arm, 1 right arm, 2 head, 3 body), pulls bits off, or punches. */
   onHold(mo, m) {
-    if (m.a === 'hold') { const q = this.players.get(m.q), hands = m.m & 3; if (!hands || !q || q.st !== 'down' || q.torn || !(mo.sand ? q.dummy : q.role === 'miner' && !q.dummy) || flat(mo, q) > RULES.holdReach * monster(mo.kind).reach) { mo.hold = null; return; } mo.hold = { q: q.id, m: hands, t: mo.hold?.q === q.id && mo.hold.m === hands ? mo.hold.t : this.time0 }; return; }
-    const h = mo.hold, q = h && this.players.get(h.q); if (!q || q.st !== 'down' || h.m !== 3 || this.time0 - h.t < 0.2) return;
-    q.torn = true; mo.hold = null; this.ev({ e: 'rip', id: q.id, by: mo.id }); if (q.dummy) { q.downT = Math.max(q.downT, 3.5); return; }
-    q.revT = 0; q.downT = Math.min(q.downT, 0.05); this.pay(mo, 15);
+    if (mo.stunT > 0) return this.letGo(mo); const q = this.players.get(m.a === 'rip' ? mo.hold?.q : m.q);
+    if (m.a === 'punch') {
+      if (!this.quarry(mo, q) || !this.catchable(q) || this.time0 - (mo.hitT ?? -9) < 0.3 || this.time0 - (q.hurtT ?? -9) < 0.6 || !M.los(mo.x, Math.min(mo.y, 1.4), mo.z, q.x, Math.min(q.y, 1.4), q.z)) return;
+      const v = vec(m.v, 60) ? m.v : [0, 0, 0], l = Math.hypot(...v), k = l > 9 ? 9 / l : 1; mo.hitT = this.time0; return this.punch(mo, q, v.map(x => r2(x * k)));
+    }
+    if (m.a === 'hold') {
+      const hands = m.m & 3, mineNow = mo.hold && mo.hold.q === q?.id;
+      if (!hands || !this.quarry(mo, q) || !(q.st === 'up' ? mineNow || this.catchable(q) && !(mo.cdGrab > 0) : q.st === 'down' && q.torn) || !mineNow && this.heldBy(q)) return this.letGo(mo);
+      if (!mineNow) { this.letGo(mo); this.seize(mo, q); } mo.hold.m = hands; mo.hold.g = m.g & 15; return;
+    }
+    const part = m.k & 3; if (!q || this.time0 - mo.hold.t < 0.2 || (q.bits || 0) >> part & 1) return; this.tear(mo, q, part, m.h ? 1 : 0);
   }
-  heldBy(q) { for (const mo of this.monsters) if (mo.hold?.q === q.id) return mo; return null; }
+  seize(mo, q) { mo.hold = { q: q.id, m: 3, g: 4, t: this.time0 }; if (this.using(mo, 'vanish')) mo.powerT = 0; q.path = q.goal = null; q.stunT = q.slowT = 0; if (q.st === 'up') this.ev({ e: 'grabbed', id: q.id, by: mo.id }); }
+  /** Whoever was held and is still in one piece is free again, on the floor in front of the monster. */
+  letGo(mo) {
+    const h = mo.hold; if (!h) return; mo.hold = null; const q = this.players.get(h.q); if (!q || q.st !== 'up') return; mo.cdGrab = Math.max(mo.cdGrab || 0, 0.8); this.ev({ e: 'loose', id: q.id, by: mo.id }); if (q.bot) q.stunT = 1;
+  }
+  punch(mo, q, v) {
+    q.hurtT = this.time0; q.hp = (q.hp ?? RULES.punches) - 1; if (q.bot) { q.stunT = 1.5; q.kv = [v[0], v[2]]; q.path = q.goal = null; } this.ev({ e: 'punch', id: q.id, by: mo.id, n: Math.max(0, q.hp), v }); if (q.hp <= 0) this.kill(mo, q, 'punch');
+  }
+  tear(mo, q, part, hand) {
+    if (!q.torn) this.kill(mo, q, 'tear'); q.bits = (q.bits || 0) | 1 << part; if (this.time0 - q.deadT < 8) q.downT = Math.max(q.downT, q.dummy ? 4 : 2.4); this.ev({ e: 'tear', id: q.id, by: mo.id, k: part, h: hand });
+  }
+  kill(mo, q, how) {
+    q.st = 'down'; q.torn = true; q.bits = 0; q.hp = RULES.punches; q.by = mo.id; q.revT = q.stunT = q.slowT = 0; q.downT = q.dummy ? 5 : 2.5; q.deadT = this.time0; q.path = q.goal = null; if (!q.dummy) { this.dropLoot(q); q.ore = 0; this.pay(mo, 50); } this.ev({ e: 'caught', id: q.id, by: mo.id, h: how, dummy: q.dummy ? 1 : undefined });
+  }
+  /** A computer monster with somebody in its hands: it holds them up, pulls one bit off, then another. */
+  botHold(mo) {
+    const h = mo.hold, q = this.players.get(h.q); if (!q || q.st === 'out') { mo.hold = null; return; } mo.yaw = Math.atan2(mo.x - q.x, mo.z - q.z); if (this.time0 < h.next) return;
+    const part = h.step === 0 ? h.g & 3 : h.g >> 2; if (h.step > 1) { this.letGo(mo); mo.hold = null; mo.cdGrab = 0.5; return; } if (!((q.bits || 0) >> part & 1)) this.tear(mo, q, part, h.step); h.step++; h.next = this.time0 + 0.5;
+  }
+  heldBy(q) { for (const mo of this.monsters) if (mo.hold && mo.hold.q === q.id) return mo; return null; }
 
   // ---------- the Flooded mode: stay out of the water. Seven short rounds, each one quicker than the last
   startFlood() {
@@ -504,7 +540,10 @@ export class Room {
   }
   /** Computer-run people and monsters step around each other and around you, instead of passing through. */
   spread() {
-    for (const mo of this.monsters) if (mo.hold) { const q = this.players.get(mo.hold.q); if (!q || q.st !== 'down' || mo.st !== 'up') mo.hold = null; }
+    for (const mo of this.monsters) if (mo.hold) {
+      const q = this.players.get(mo.hold.q); if (!q || q.st === 'out' || q.st === 'down' && !q.torn) { mo.hold = null; continue; } if (mo.st !== 'up' || mo.stunT > 0 || q.st === 'up' && this.time0 - mo.hold.t > RULES.holdLong) { this.letGo(mo); mo.cdGrab = 2; continue; }
+      if (q.bot) { const at = mo.bot ? [mo.x - Math.sin(mo.yaw) * 0.8, 0, mo.z - Math.cos(mo.yaw) * 0.8] : [(mo.l[0] + mo.r[0]) / 2, 0, (mo.l[2] + mo.r[2]) / 2], s = { x: at[0], y: 0.7, z: at[2] }; M.collide(s, 0.35); if (M.ceilAt(M.toI(s.x), M.toJ(s.z)) && !M.isSafe(s.x, s.z) && M.los(mo.x, 1, mo.z, s.x, 1, s.z)) { q.x = s.x; q.z = s.z; q.y = 0.8; } }
+    }
     const all = [...this.players.values()].filter(p => p.st === 'up' && !p.hidden);
     for (const p of all) if (p.bot) for (const q of all) {
       if (p === q || Math.abs(p.y - q.y) > 1.4) continue; const hunting = p.role !== q.role, r = hunting ? 0.55 : 0.85; let dx = p.x - q.x, dz = p.z - q.z, d = Math.hypot(dx, dz); if (d >= r) continue;
@@ -515,7 +554,7 @@ export class Room {
   toRoam() {
     for (const p of [...this.players.values()]) if (p.bot) this.players.delete(p.id);
     this.phase = 'roam'; this.arena = 'base'; this.mode = 'classic';
-    for (const p of this.players.values()) { Object.assign(p, { role: 'miner', st: 'up', sand: false, hop: null, free: false, torn: false, hold: null, bag: 0, mask: null, stunT: 0, slowT: 0, powerT: 0 }); this.spawnAt(p, this.pick(M.SPAWNS)); }
+    for (const p of this.players.values()) { Object.assign(p, { hp: RULES.punches, bits: 0, kv: null, role: 'miner', st: 'up', sand: false, hop: null, free: false, torn: false, hold: null, bag: 0, mask: null, stunT: 0, slowT: 0, powerT: 0 }); this.spawnAt(p, this.pick(M.SPAWNS)); }
     this.keepCompany(); this.roster();
   }
 
@@ -543,7 +582,7 @@ export class Room {
     p.stunT = Math.max(0, p.stunT - dt); p.slowT = Math.max(0, (p.slowT || 0) - dt);
     if (p.st === 'down' && this.mode === 'infect' && this.phase === 'hunt') { if ((p.downT -= dt) <= 0) this.turn(p); return; }
     if (p.st === 'down') {
-      const helper = this.miners.find(q => q !== p && q.st === 'up' && dist(q, p) < 1.5 && !p.torn && !this.heldBy(p));
+      const helper = this.miners.find(q => q !== p && q.st === 'up' && dist(q, p) < 2.4 && !p.torn && !this.heldBy(p));
       if (helper) {
         p.revT += dt;
         if (p.revT >= RULES.reviveTime) { p.st = 'up'; p.revT = 0; p.path = null; this.pay(helper, 25); this.ev({ e: 'revive', id: p.id, by: helper.id }); }
@@ -556,12 +595,23 @@ export class Room {
       return;
     }
     if (p.st !== 'up') return;
+    if (p.hp < RULES.punches && this.time0 - p.hurtT > 25) { p.hp = RULES.punches; }
+    if (p.bot && this.knock(p, dt)) return;
     if (p.bot) this.botMiner(p, dt);
     if (!p.bot) this.weigh(p);
     if (!p.bot && this.phase === 'roam') this.carryLoot(p);
   }
-  catchable(q) { return q.st === 'up' && !q.hidden && !q.mods.has('god') && !this.roomMods.has('safeall') && !M.isSafe(q.x, q.z, q.y); }
+  /** Computer players who have been hit slide along the floor for a moment, and do nothing while they lie there or are held. */
+  knock(p, dt) {
+    if (p.kv) { const s = { x: p.x + p.kv[0] * dt * 0.62, y: 0.7, z: p.z + p.kv[1] * dt * 0.62 }; M.collide(s, 0.35); if (M.ceilAt(M.toI(s.x), M.toJ(s.z)) > M.VENT && Math.hypot(s.x - p.x, s.z - p.z) < 0.6) { p.x = s.x; p.z = s.z; } p.kv = p.kv.map(v => v * Math.exp(-3.2 * dt)); if (Math.hypot(...p.kv) < 0.4) p.kv = null; }
+    return p.stunT > 0 && this.time0 - (p.hurtT ?? -9) < 1.5 || !!this.heldBy(p);
+  }
+  catchable(q) { return q.st === 'up' && !((this.phase === 'hunt' || q.dummy) && this.heldBy(q)) && !q.hidden && !q.mods.has('god') && !this.roomMods.has('safeall') && !M.isSafe(q.x, q.z, q.y); }
   grab(mo, q) {
+    if (this.phase === 'hunt' && mo.bot) {      // first a blow that sends them flying, the next time it takes hold
+      const quick = this.mode === 'infect'; if (!quick && (q.hp ?? RULES.punches) >= RULES.punches && this.rand() < 0.4) { const d = flat(mo, q) || 1; mo.cdGrab = 1.3; return this.punch(mo, q, [r2((q.x - mo.x) / d * 6.5), 3, r2((q.z - mo.z) / d * 6.5)]); }
+      this.seize(mo, q); Object.assign(mo.hold, { g: this.pick([4, 4, 6, 9, 15]), step: 0, next: this.time0 + (quick ? 0.7 : 1.2) }); return;
+    }
     if (q.dummy) { mo.cdGrab = 0.6; q.st = 'down'; q.torn = false; q.downT = 5; q.stunT = q.slowT = 0; q.path = q.goal = null; return this.ev({ e: 'caught', id: q.id, by: mo.id, dummy: 1 }); }
     mo.cdGrab = 0.9; if (this.using(mo, 'vanish')) mo.powerT = 0; q.stunT = q.slowT = 0; q.st = 'down'; q.torn = false; q.downT = this.mode === 'infect' && this.phase === 'hunt' ? 2.5 : RULES.downTime; q.by = mo.id; q.revT = 0;
     this.dropLoot(q); q.ore = 0; this.pay(mo, 35);
@@ -569,15 +619,16 @@ export class Room {
   }
   /** Infection: whoever is caught gets up again as one of the monsters. */
   turn(p) {
-    const by = this.players.get(p.by); Object.assign(p, { role: 'monster', st: 'up', downT: 0, turned: true, kind: p.bot ? (by && !by.still ? by.kind : 'hush') : this.allowed(p, p.kind), cdGrab: 1.5, cdShriek: 10, cdPower: 8, cdShift: 0, powerT: 0, stunT: 0, slowT: 0, mask: null, path: null, mode: '', goal: null, okx: p.x, okz: p.z });
+    const by = this.players.get(p.by); Object.assign(p, { role: 'monster', st: 'up', downT: 0, torn: false, bits: 0, turned: true, kind: p.bot ? (by && !by.still ? by.kind : 'hush') : this.allowed(p, p.kind), cdGrab: 1.5, cdShriek: 10, cdPower: 8, cdShift: 0, powerT: 0, stunT: 0, slowT: 0, mask: null, path: null, mode: '', goal: null, okx: p.x, okz: p.z });
     if (!p.bot) this.send(p.id, { t: 'fix', p: [p.x, Math.max(p.y, 1), p.z] }); p.y = Math.max(p.y, 1); this.ev({ e: 'turned', id: p.id }); this.roster();
   }
   tickMonster(mo, dt) {
     mo.cdShriek -= dt; mo.cdGrab -= dt; mo.cdShift = (mo.cdShift || 0) - dt; mo.stunT = Math.max(0, mo.stunT - dt); mo.cdPower = Math.max(0, (mo.cdPower || 0) - dt); mo.powerT = Math.max(0, (mo.powerT || 0) - dt);
     if (this.held(mo) || mo.stunT > 0 || this.roomMods.has('freeze')) return;
+    if (mo.bot && mo.hold) return this.botHold(mo);
     if (mo.still) return this.botStill(mo, dt);
     if (mo.bot) return this.botMonster(mo, dt);
-    if (mo.cdGrab > 0 || mo.mask) return;                       // disguised hands cannot grab
+    if (mo.cdGrab > 0 || mo.mask || !mo.old3) return;            // from 2.1 on a monster has to take hold itself, see onHold. Older copies cannot, so for them a touch still counts
     for (const q of this.preyOf(mo)) {
       if (!this.catchable(q)) continue;
       const touch = h => Math.hypot(h[0] - q.x, h[1] - (q.y - 0.15), h[2] - q.z) < 0.6 * monster(mo.kind).reach;
@@ -730,7 +781,7 @@ export class Room {
       n: this.miners.filter(p => !p.hidden && (p.st === 'up' || p.st === 'down')).length, or: this.ores.map(o => o.hp).join(''), dr: this.doorsOpen ? 1 : 0, mp: this.arena, sh: this.shift ? 1 : 0, vt: this.tally(), w: this.winner,
       fl: this.arena === 'flood' && this.pads ? [this.level, this.levelT > RULES.floodLong ? 1 : 0, r2(this.thing.x), r2(this.thing.z), r2(this.thing.yaw), this.pads.map(q => String.fromCharCode(48 + Math.round(Math.max(0, q.y) * 20))).join('')] : undefined,
       ps: [...this.players.values()].map(p => [p.id, p.role === 'monster' ? 1 : 0, p.st, r2(p.x), r2(p.y), r2(p.z), r2(p.yaw), r2(p.pitch),
-        p.bot ? 0 : p.l.map(r2), p.bot ? 0 : p.r.map(r2), p.f, p.slowT > 0 ? 1 : 0, r2(p.powerT || 0), r2(p.st === 'down' ? p.downT : p.stunT), Math.max(0, r2(p.cdShriek)), Math.max(0, r2(p.cdPower || 0)), p.mode === 'chase' ? 1 : p.mode === 'seen' ? 2 : 0, p.bag, p.mask ? 1 : 0, Math.max(0, r2(p.cdShift || 0)), p.ore || 0, p.hold ? p.hold.q * 4 + p.hold.m : 0]),
+        p.bot ? 0 : p.l.map(r2), p.bot ? 0 : p.r.map(r2), p.f, p.slowT > 0 ? 1 : 0, r2(p.powerT || 0), r2(p.st === 'down' ? p.downT : p.stunT), Math.max(0, r2(p.cdShriek)), Math.max(0, r2(p.cdPower || 0)), p.mode === 'chase' ? 1 : p.mode === 'seen' ? 2 : 0, p.bag, p.mask ? 1 : 0, Math.max(0, r2(p.cdShift || 0)), p.ore || 0, p.hold ? p.hold.q * 4 + p.hold.m : 0, p.hold ? p.hold.g : 0]),
       bk: this.arena === 'backrooms' && this.mode === 'back' && this.sw ? [this.sw.map(s => s.i), this.sw.map(s => (s.on ? 1 : 0)).join(''), this.exitOpen ? 1 : 0, this.exitAt] : undefined,
     };
   }
