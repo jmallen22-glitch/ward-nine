@@ -159,3 +159,15 @@ test('one report counts once, says why, reaches the staff, and never removes sta
   r.handle(b.id, { t: 'report', id: a.id, why: 'Bad name' }); r.handle(c.id, { t: 'report', id: a.id, why: 'Bad name' }); assert.ok(out.slice(2).every(x => !x[2]), 'staff cannot be voted out');
   let asked = 0; r.onReports = () => asked++; r.handle(b.id, { t: 'staff', a: 'reports' }); assert.equal(asked, 0); r.handle(a.id, { t: 'staff', a: 'reports' }); assert.equal(asked, 1);
 });
+
+test('the red cave is only for level 15 and up', () => {
+  const inside = { x: M.cellX(13), y: -10, z: M.cellZ(14) }; assert.ok(M.inRed(inside.x, inside.y, inside.z)); assert.ok(!M.inRed(M.cellX(13), -8, M.cellZ(17))); assert.ok(!M.inRed(M.cellX(12), 1, M.cellZ(12)));
+  for (const [xp, staff, ok] of [[0, 0, false], [0, 1, false], [1e6, 0, true], [0, 2, true], [0, 3, true]]) {
+    const { r } = solo(5, { bots: false }); const p = r.players.get(r.join({ look: {} })); p.xp = xp; p.staff = staff; p.x = inside.x; p.y = inside.y; p.z = inside.z; p.budget = 9;
+    r.onState(p, { t: 's', h: [inside.x + 0.1, inside.y, inside.z], l: [0, 0, 0], r: [0, 0, 0], y: 0, p: 0 }); assert.equal(M.inRed(p.x, p.y, p.z), ok, `xp ${xp} staff ${staff}`);
+  }
+});
+test('every lump of ore sits on a wall that can be reached, and none is in the gateway', () => {
+  for (const o of M.ORES) { assert.ok(M.openAt(o.x, o.y, o.z, 0.02)); const i = M.toI(o.x), j = M.toJ(o.z), dx = o.x - M.cellX(i), dz = o.z - M.cellZ(j), a = Math.abs(dx) > Math.abs(dz) ? [i + Math.sign(dx), j] : [i, j + Math.sign(dz)]; const x = M.cellX(a[0]), z = M.cellZ(a[1]); assert.ok(o.y > 0 || !M.openAt(x, o.y, z), `ore at ${o.x} ${o.y} ${o.z} has no wall behind it`); assert.ok(o.n >= 1); }
+  assert.ok(M.ORES.filter(o => o.n === 6).length >= 8); for (const o of M.ORES) assert.equal(M.inRed(o.x, o.y, o.z), o.n === 6);
+});

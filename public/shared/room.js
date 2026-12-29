@@ -5,7 +5,7 @@ import { cleanLook, cleanName, okName, makeName, randomLook, MODS, MOD_IDS, MONS
 
 export const RULES = {
   hunt: 180, results: 9, downTime: 6, reviveTime: 1.2, headStart: 10, callHunt: 25, voted: 3, huntGap: 60,
-  shriekEvery: 14, oreHits: 5, oreBack: 25, oreXp: 8, maxHumans: 20, oreBag: 20, gemsPerOre: 4, winXp: 60, liveXp: 40,
+  shriekEvery: 14, oreHits: 5, oreBack: 25, oreXp: 8, maxHumans: 20, oreBag: 40, gemsPerOre: 4, winXp: 60, liveXp: 40,
   loot: 12, carryLoot: 3, worth: [15, 40], lootBack: 40, vaultBack: 240, friends: 2,
 };
 export const TICK = 1 / 20;
@@ -163,7 +163,7 @@ export class Room {
     const o = this.ores[id]; if (!o || o.hp <= 0 || p.st !== 'up' || this.time0 - (p.swung || -9) < 0.22) return;
     const near = h => Math.hypot(h[0] - o.x, h[1] - o.y, h[2] - o.z) < 1.9; if (!near(p.r) && !near(p.l)) return;
     p.swung = this.time0; o.hp--; if (p.role === 'miner') p.noise = Math.max(p.noise || 0, 0.8);     // out on the ward, everyone hears it
-    if (o.hp <= 0) { o.back = RULES.oreBack; p.ore = Math.min(RULES.oreBag, (p.ore || 0) + (o.rich ? 3 : 1)); }
+    if (o.hp <= 0) { o.back = RULES.oreBack; p.ore = Math.min(RULES.oreBag, (p.ore || 0) + o.n); }
     this.ev({ e: 'mine', id: p.id, o: id, hp: o.hp });
   }
   /** Mined ore is weighed at the exchange in the cave. It pays gems, and it is the only thing in the base that gives experience. */
@@ -172,10 +172,11 @@ export class Room {
     if (!vec(m.h, 120) || !vec(m.l, 130) || !vec(m.r, 130) || !Number.isFinite(m.y) || !Number.isFinite(m.p)) return;
     const [x, y, z] = m.h, free = p.mods.size > 0 || p.st === 'ghost' || p.st === 'out';
     if (!p.staff && M.roomAt(x, z, y).startsWith('Staff')) { this.send(p.id, { t: 'ev', e: 'say', s: 'Only staff and moderators can go in there' }); return this.spawnAt(p, this.pick(this.phase === 'hunt' ? M.ARENAS[this.arena].start : M.SPAWNS)); }
+    if (p.staff < 2 && M.inRed(x, y, z) && levelOf(p.xp).level < M.RED_LEVEL) { this.send(p.id, { t: 'ev', e: 'say', s: `You need to be level ${M.RED_LEVEL} to go in the red cave` }); return this.spawnAt(p, this.pick(M.SPAWNS)); }
     if (!free) {
       const d = Math.hypot(x - p.x, y - p.y, z - p.z);
       const still = p.st === 'down' || p.stunT > 0 || this.held(p);
-      if (d > (still ? Math.min(p.budget, 1.2) : p.budget) || !M.openAt(x, y, z, 0.4) || (p.role === 'monster' && this.phase === 'hunt' && M.isSafe(x, z, y))) {
+      if (d > (still ? Math.min(p.budget, 1.2) : p.budget) || !M.nearOpen(x, y, z, 0.4) || (p.role === 'monster' && this.phase === 'hunt' && M.isSafe(x, z, y))) {
         return this.send(p.id, { t: 'fix', p: [p.x, p.y, p.z] });   // moved further than anyone can: put them back
       }
       p.budget -= d;

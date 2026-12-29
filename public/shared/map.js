@@ -56,7 +56,11 @@ const roofy = (i, j) => ((i * 7 + j * 13) % 5) * 0.32;
   low(21, 13, -7, -8, -3.6, 'z'); low(21, 14, -8, -9, -4.6, 'z');
   for (let j = 15; j <= 20; j++) for (let i = 17; i <= 23; i++) if (!out.has(i + ',' + j)) { const f = up[i + ',' + j] ?? -9; low(i, j, f, f, -2.8 - roofy(i, j)); }                          // the lower cavern
   low(16, 18, -9, -9, -6); low(15, 18, -9, -9, -6.2);
-  for (let j = 17; j <= 19; j++) for (let i = 12; i <= 14; i++) low(i, j, -9, -9, -4.6 - roofy(i, j)); }                                                                                   // the crystal room
+  for (let j = 17; j <= 19; j++) for (let i = 12; i <= 14; i++) low(i, j, -9, -9, -4.6 - roofy(i, j));
+  // behind the gate in the crystal room: the red cave, for level 15 and up
+  const cut = new Set(['11,11', '15,11', '11,15']), step = { '12,11': -9.4, '13,11': -9.4, '14,11': -9.4, '11,13': -10.2, '15,12': -9.9, '15,15': -10.4 };
+  low(13, 16, -11, -9, -6.5, 'z');
+  for (let j = 11; j <= 15; j++) for (let i = 11; i <= 15; i++) if (!cut.has(i + ',' + j)) { const f = step[i + ',' + j] ?? -11; low(i, j, f, f, -4.4 - roofy(i, j)); } }                                                                                   // the crystal room
 export const UNDER = -0.9;                                             // lower than this is under the ground
 const lowAt = (i, j) => (i < 0 || j < 0 || i >= W || j >= D ? undefined : LOW.get(j * W + i));
 const lowY = (L, i, j, x, z) => { const t = L.dir === 'x' ? x / CELL + W / 2 - i : z / CELL + MID - j; return L.y0 + (L.y1 - L.y0) * Math.max(0, Math.min(1, t)); };
@@ -66,12 +70,18 @@ export function openAt(x, y, z, slack = 0.05) {
   if (h && y > -slack && y < h + slack) return true;
   return !!L && y > lowY(L, i, j, x, z) - slack && y < (L.open ? h : L.c) + slack;
 }
+/** The same, but a head pressed into a hollow of uneven rock still counts as being in the open. */
+export const nearOpen = (x, y, z, slack) => openAt(x, y, z, slack) || openAt(x + 0.2, y, z, slack) || openAt(x - 0.2, y, z, slack) || openAt(x, y, z + 0.2, slack) || openAt(x, y, z - 0.2, slack);
 export const cellX = i => (i + 0.5 - W / 2) * CELL;
 export const cellZ = j => (j + 0.5 - MID) * CELL;
 export const toI = x => Math.floor(x / CELL + W / 2);
 export const toJ = z => Math.floor(z / CELL + MID);
 export const ceilAt = (i, j) => (i < 0 || j < 0 || i >= W || j >= D ? 0 : ceil[j * W + i]);
 export const roomIn = (i, j) => (ceilAt(i, j) ? ROOMS[roomOf[j * W + i]] : undefined);
+/** The cave behind the gate, and the level it takes to get in. */
+export const RED_LEVEL = 15;
+export const inRed = (x, y, z) => { const i = toI(x), j = toJ(z); return y < -4 && i >= 11 && i <= 15 && j >= 11 && j <= 16 && LOW.has(j * W + i) && z < cellZ(16) + CELL / 2 - 0.35; };
+export const RED_GATE = { x0: cellX(13) - 1.7, x1: cellX(13) + 1.7, y0: -9.4, y1: -6.2, z0: cellZ(16) + CELL / 2 - 0.06, z1: cellZ(16) + CELL / 2 + 0.06 };
 export const roomAt = (x, z, y = 1) => { if (y < UNDER) return 'Cave'; const i = toI(x), j = toJ(z); return roomIn(i, j)?.name || (i === 24 && j === 10 ? 'Outside' : ceilAt(i, j) === VENT ? 'Air duct' : j > 22 && i > 14 ? 'Tunnel' : 'Corridor'); };
 /** The main room is the safe zone: monsters cannot enter it or reach into it. */
 export const isSafe = (x, z, y = 1) => y < UNDER || !!roomIn(toI(x), toJ(z))?.safe;
@@ -209,27 +219,32 @@ export const DISPLAYS = [];
 export const MIRROR = { x: cellX(9) - 0.25, y: 1.15, z: cellZ(13) + 1.27, r: 2 };
 export const DUMMIES = [-1, 0, 1].map(k => spotAt(8, 12, 0.35, 0, k * 1.35, 1)); for (const k of [-1, 0, 1]) put('plaster', 8, 12, 0.35, k * 1.35, 0, 0.7, 0.3, 0.7);
 // Dig site: chip ore out of the walls for experience
-const ore = (i, j, ox, y, oz, rich) => { const [x, z] = at(i, j, ox, oz); return { x, y, z, rich: !!rich }; };
+const ore = (i, j, ox, y, oz, rich, n) => { const [x, z] = at(i, j, ox, oz); return { x, y, z, rich: !!rich, n: n || (rich ? 3 : 1) }; };      // n: how much ore it is worth
 export const ORES = [
   ore(16, 7, 0.3, 1.0, -1.22), ore(17, 7, -0.4, 0.6, -1.22), ore(17, 9, 1.22, 0.7, -0.5), ore(16, 9, 0.5, 1.1, 1.22), ore(17, 9, -0.7, 0.6, 1.22), ore(15, 9, 0.75, 0.9, 1.22), ore(15, 7, 0.4, 0.7, -1.22),
   // the great cavern, the lower one, and the crystal room
   ore(19, 5, -1.22, -6.1, 0.2), ore(19, 6, -1.22, -5.6, -0.3), ore(19, 10, -1.22, -6.2, 0.4), ore(20, 3, 0.2, -6.0, -1.22), ore(21, 3, -0.4, -5.5, -1.22), ore(23, 6, 1.22, -6.1, 0), ore(23, 8, 1.22, -5.7, 0.5), ore(23, 9, 1.22, -6.3, -0.4), ore(20, 12, 0.3, -6.1, 1.22), ore(20, 6, 1.22, -6.0, 0.1), ore(22, 9, 0.2, -6.2, 1.22), ore(22, 3, 0, -4.8, -1.22, 1), ore(22, 12, -0.2, -5.0, 1.22, 1),
   ore(17, 17, -1.22, -8.1, 0.3, 1), ore(17, 19, -1.22, -8.0, 0, 1), ore(18, 15, 0.4, -8.2, -1.22), ore(22, 15, -0.2, -8.0, -1.22, 1), ore(23, 17, 1.22, -8.1, 0.2), ore(20, 20, 0.3, -8.2, 1.22, 1), ore(22, 20, 0, -6.8, 1.22, 1), ore(19, 16, 0, -8.2, 1.22),
-  ore(12, 17, -1.22, -8.1, 0.2, 1), ore(12, 19, -1.22, -8.0, -0.3, 1), ore(13, 17, 0.3, -8.2, -1.22, 1), ore(14, 19, 0.1, -8.0, 1.22, 1),
+  ore(12, 17, -1.22, -8.1, 0.2, 1), ore(12, 19, -1.22, -8.0, -0.3, 1), ore(12, 17, -0.1, -8.2, -1.22, 1), ore(14, 19, 0.1, -8.0, 1.22, 1),
   ore(2, 16, -1.2, 0.8, 0.3, 1), ore(2, 18, -1.2, 1.2, 0, 1), ore(3, 19, 0.2, 0.7, 1.22, 1), ore(5, 19, 0.6, 1.1, 1.22, 1), ore(7, 19, 0, 0.6, 1.22, 1), ore(8, 16, 1.2, 0.9, -0.2, 1),
+  // the red cave
+  ...[[12, 11, 0.3, -8.3, -1.22], [13, 11, -0.3, -8.5, -1.22], [14, 11, 0.1, -8.2, -1.22], [11, 12, -1.22, -10, 0.2], [11, 14, -1.22, -9.9, -0.2], [15, 13, 1.22, -10, 0.3], [15, 14, 1.22, -10.2, 0], [12, 15, 0, -10.1, 1.22], [14, 15, 0.3, -9.9, 1.22], [15, 12, 1.22, -9, 0]].map(q => ore(...q, 1, 6)),
 ];
 mdl('pickrack', 14, 9, 1.28, -0.55, 1.2, 3);
-const rock = (i, j, ox, oz, s) => { put('x', i, j, ox, oz, 0, s * 1.3, s * 0.95, s * 1.3); mdl('boulder', i, j, ox, oz, 0, (i + j) % 4, s); };
+const soft = b => { b.soft = 1; return b; };      // rock whose real shape is in the rock field: the box is only a stand-in
+const rock = (i, j, ox, oz, s) => { soft(put('x', i, j, ox, oz, 0, s * 1.3, s * 0.95, s * 1.3)); mdl('boulder', i, j, ox, oz, 0, (i + j) % 4, s); };
 rock(17, 7, 0.68, -0.66, 0.78); rock(17, 9, 0.62, 0.62, 0.95); rock(16, 9, 0.1, 0.75, 0.6); rock(15, 7, -0.8, -0.75, 0.75);
 for (const [i, j, ox, oz, s] of [[15, 7, 0.9, 0.2, 1.1], [16, 9, -0.5, -0.1, 1.4], [17, 8, 0.3, -0.8, 1.2], [16, 7, 0.6, 0.6, 0.8], [17, 9, -0.2, 0.3, 0.9], [15, 9, 0.2, 0.2, 0.7]]) mdl('stalactite', i, j, ox, oz, 4.15, 0, s);
-for (const [i, j, ox, oz, s] of [[16, 7, 1.35, -0.75, 1], [15, 9, 1.35, 0.95, 0.9]]) { put('x', i, j, ox, oz, 0, 0.3 * s, 0.85 * s, 0.3 * s); mdl('stalagmite', i, j, ox, oz, 0, 0, s); }
+for (const [i, j, ox, oz, s] of [[16, 7, 1.35, -0.75, 1], [15, 9, 1.35, 0.95, 0.9]]) { soft(put('x', i, j, ox, oz, 0, 0.3 * s, 0.85 * s, 0.3 * s)); mdl('stalagmite', i, j, ox, oz, 0, 0, s); }
 for (const [i, j, ox, oz, s, r] of [[17, 7, -0.35, -0.95, 0.9, 0], [17, 9, -0.75, -0.7, 0.7, 2], [15, 8, 1.1, 1.35 + 1.0, 0.8, 1]]) mdl('crystal', i, j, ox, oz, 0, r, s);
 // Under the ground: rocks to climb, spikes, crystals for light, and what the last people left behind
-const rockAt = (i, j, ox, oz, s) => { const f = LOW.get(j * W + i).y0; put('x', i, j, ox, oz, f - 2, s * 1.3, s * 0.95 + 2, s * 1.3); mdl('boulder', i, j, ox, oz, f, (i + j) % 4, s); };
-for (const q of [[20, 4, -0.6, 0.4, 1.2], [21, 4, 0.7, -0.6, 0.8], [20, 7, 0.5, -0.9, 0.9], [23, 5, 0.5, 0.6, 1.1], [22, 7, 0.2, 0.3, 1.5], [21, 9, -0.7, 0.6, 1.0], [19, 11, -0.4, 0.5, 1.4], [23, 10, 0.4, 0.3, 1.2], [21, 12, 0.9, -0.2, 0.8], [18, 16, -0.4, 0.2, 1.3], [20, 17, 0.6, 0.7, 1.1], [22, 17, 0.1, -0.5, 1.4], [18, 20, 0.2, 0.4, 1.0], [23, 18, 0.4, 0.8, 1.2], [20, 19, -0.8, 0.1, 0.8], [13, 19, 0.6, 0.6, 0.9]]) rockAt(...q);
-for (const [i, j, ox, oz, s] of [[20, 5, 0.6, 0.5, 1.4], [22, 5, -0.5, 0.2, 1.8], [21, 8, 0.4, -0.6, 1.6], [22, 11, 0.3, 0.4, 1.3], [20, 10, -0.2, 0.6, 1.9], [23, 7, 0, 0.5, 1.2], [19, 9, 0.5, 0.2, 1.1], [18, 17, 0.4, 0.4, 1.7], [20, 16, -0.3, 0.5, 1.4], [22, 16, 0.5, 0.3, 1.8], [20, 18, 0.2, -0.4, 1.5], [18, 19, -0.5, 0.2, 1.2], [13, 18, 0.7, -0.6, 1.0], [12, 18, 0, 0.6, 0.8]]) mdl('stalactite', i, j, ox, oz, LOW.get(j * W + i).c + 0.12, 0, s);
-for (const [i, j, ox, oz, s] of [[20, 5, -0.9, -0.8, 1.3], [22, 8, 0.8, 0.9, 1.1], [21, 10, 1.0, 0.9, 1.5], [20, 11, 0.9, 0.1, 1.0], [19, 18, 0.7, 0.6, 1.4], [18, 18, -0.6, -0.8, 1.0], [22, 18, 0.9, 0.4, 1.2], [14, 17, 0.6, -0.5, 0.9]]) { const f = LOW.get(j * W + i).y0; put('x', i, j, ox, oz, f - 2, 0.3 * s, 0.85 * s + 2, 0.3 * s); mdl('stalagmite', i, j, ox, oz, f, 0, s); }
+const rockAt = (i, j, ox, oz, s) => { const f = LOW.get(j * W + i).y0; soft(put('x', i, j, ox, oz, f - 2, s * 1.3, s * 0.95 + 2, s * 1.3)); mdl('boulder', i, j, ox, oz, f, (i + j) % 4, s); };
+for (const q of [[20, 4, -0.6, 0.4, 1.2], [21, 4, 0.7, -0.6, 0.8], [20, 7, 0.5, -0.9, 0.9], [23, 5, 0.5, 0.6, 1.1], [22, 7, 0.2, 0.3, 1.5], [21, 9, -0.7, 0.6, 1.0], [19, 11, -0.4, 0.5, 1.4], [23, 10, 0.4, 0.3, 1.2], [21, 12, 0.9, -0.2, 0.8], [18, 16, -0.4, 0.2, 1.3], [20, 17, 0.6, 0.7, 1.1], [22, 17, 0.1, -0.5, 1.4], [18, 20, 0.2, 0.4, 1.0], [23, 18, 0.4, 0.8, 1.2], [20, 19, -0.8, 0.1, 0.8], [13, 19, 0.6, 0.6, 0.9], [12, 13, -0.6, 0.5, 1.5], [14, 14, 0.8, 0.5, 1.3], [12, 14, -0.9, 0.9, 0.9], [14, 12, 0.7, -0.4, 1.1]]) rockAt(...q);
+for (const [i, j, ox, oz, s] of [[20, 5, 0.6, 0.5, 1.4], [22, 5, -0.5, 0.2, 1.8], [21, 8, 0.4, -0.6, 1.6], [22, 11, 0.3, 0.4, 1.3], [20, 10, -0.2, 0.6, 1.9], [23, 7, 0, 0.5, 1.2], [19, 9, 0.5, 0.2, 1.1], [18, 17, 0.4, 0.4, 1.7], [20, 16, -0.3, 0.5, 1.4], [22, 16, 0.5, 0.3, 1.8], [20, 18, 0.2, -0.4, 1.5], [18, 19, -0.5, 0.2, 1.2], [13, 18, 0.7, -0.6, 1.0], [12, 18, 0, 0.6, 0.8], [12, 12, 0.4, 0.3, 2.2], [14, 13, 0.6, -0.5, 1.9], [11, 13, 0.2, 0.2, 1.6], [13, 14, -0.8, 0.6, 1.5], [15, 14, 0.2, 0.6, 1.8], [13, 11, 0.6, 0.4, 1.3]]) mdl('stalactite', i, j, ox, oz, LOW.get(j * W + i).c + 0.12, 0, s);
+for (const [i, j, ox, oz, s] of [[20, 5, -0.9, -0.8, 1.3], [22, 8, 0.8, 0.9, 1.1], [21, 10, 1.0, 0.9, 1.5], [20, 11, 0.9, 0.1, 1.0], [19, 18, 0.7, 0.6, 1.4], [18, 18, -0.6, -0.8, 1.0], [22, 18, 0.9, 0.4, 1.2], [14, 17, 0.6, -0.5, 0.9], [11, 14, 0.4, 0.8, 1.5], [15, 13, 0.7, -0.8, 1.3], [12, 12, -0.9, -0.7, 1.7]]) { const f = LOW.get(j * W + i).y0; soft(put('x', i, j, ox, oz, f - 2, 0.3 * s, 0.85 * s + 2, 0.3 * s)); mdl('stalagmite', i, j, ox, oz, f, 0, s); }
 for (const [i, j, ox, oz, s, r] of [[20, 3, -0.8, -0.8, 1.1, 0], [23, 4, 0.8, -0.8, 1.3, 1], [19, 7, -0.7, -0.6, 1.0, 2], [23, 11, 0.7, 0.8, 1.4, 3], [21, 11, -0.9, 0.9, 1.0, 1], [17, 16, -0.8, -0.7, 1.4, 0], [23, 16, 0.8, -0.8, 1.2, 1], [18, 20, 0.9, 0.9, 1.0, 2], [23, 20, 0.6, 0.6, 1.5, 3], [12, 17, 0.5, 0.2, 1.5, 0], [14, 18, 0.8, 0.3, 1.6, 1], [12, 19, 0.5, 0.7, 1.4, 2], [13, 17, 0.9, -0.8, 1.1, 3]]) mdl('crystal', i, j, ox, oz, LOW.get(j * W + i).y0, r, s);
+for (const [i, j, ox, oz, s, r] of [[13, 13, 0, 0.1, 3.4, 0], [12, 11, -0.8, 0.3, 1.5, 1], [14, 11, 0.9, 0.2, 1.7, 2], [11, 12, -0.3, -0.8, 1.6, 3], [15, 14, 0.6, 0.9, 1.5, 0], [11, 14, -0.7, -0.6, 1.3, 1], [15, 15, 0.7, 0.7, 1.4, 2]]) mdl('redcrystal', i, j, ox, oz, LOW.get(j * W + i).y0, r, s);
+put('x', 14, 15, 0.7, -0.4, -10.8, 1.5, 0.95, 0.95); mdl('minecart', 14, 15, 0.7, -0.4, -11);
 put('x', 21, 5, 0.2, -0.2, -6.8, 1.5, 0.95, 0.95); mdl('minecart', 21, 5, 0.2, -0.2, -7); for (const [i, j, ox, oz, s] of [[20, 9, 0.7, -0.8, 0.9], [20, 9, -0.2, -0.95, 0.7], [19, 16, -0.8, -0.8, 0.9]]) { const f = LOW.get(j * W + i).y0; put('x', i, j, ox, oz, f - 2, s, s + 2, s); mdl('crate', i, j, ox, oz, f, 0, s); }
 for (const [i, j, ox, oz] of [[19, 9, -0.9, 0.9], [23, 19, 0.9, -0.9]]) { const f = LOW.get(j * W + i).y0; put('x', i, j, ox, oz, f - 2, 0.56, 2.88, 0.56); mdl('barrel', i, j, ox, oz, f); }
 // Corridors
@@ -431,7 +446,7 @@ const TUBE = [0.62, 0.86, 0.7], SICK = [0.5, 0.8, 0.42], RED = [1, 0.1, 0.06], W
 export const LAMPS = [
   L(11, 11, 3.35, 9, WARM, 0, { s: 1 }), L(13, 11, 3.35, 9, WARM, 0, { s: 1 }), L(11, 8, 3.35, 7, WARM, 0, { s: 1 }), L(13, 8, 3.35, 7, WARM, 0, { s: 1 }),
   L(8, 11, 3.15, 8, WARM, 0, { s: 1 }), L(8, 13, 3.15, 8, [1, 0.8, 0.72], 0, { s: 1 }), L(16, 8, 3.3, 9, [1, 0.62, 0.3], 0, { s: 1, tube: 0 }),
-  ...[[18, 8, -1.75, 7], [20, 8, -2.6, 10], [22, 4, -2.9, 9], [20, 5, -2.9, 8], [22, 11, -2.9, 9], [21, 14, -4.9, 6], [18, 16, -4.4, 9], [22, 17, -4.4, 10], [20, 19, -4.6, 9], [18, 19, -4.6, 7]].map(([i, j, y, r]) => L(i, j, y, r + 2.5, [1, 0.6, 0.28], 0, { s: 1, tube: 0 })), L(13, 18, -5.9, 8, [0.35, 0.55, 1], 0, { s: 1, tube: 0 }),
+  ...[[18, 8, -1.75, 7], [20, 8, -2.6, 10], [22, 4, -2.9, 9], [20, 5, -2.9, 8], [22, 11, -2.9, 9], [21, 14, -4.9, 6], [18, 16, -4.4, 9], [22, 17, -4.4, 10], [20, 19, -4.6, 9], [18, 19, -4.6, 7]].map(([i, j, y, r]) => L(i, j, y, r + 2.5, [1, 0.6, 0.28], 0, { s: 1, tube: 0 })), L(13, 18, -5.9, 8, [0.35, 0.55, 1], 0, { s: 1, tube: 0 }), L(12, 14, -6.6, 9, [1, 0.3, 0.16], 0, { s: 1, tube: 0 }), L(14, 12, -6.6, 9, [1, 0.3, 0.16], 0, { s: 1, tube: 0 }),
   L(11, 21, 3.15, 8, WARM, 0, { s: 1, x: -0.4 }), L(12, 21, 3.15, 8, WARM, 0, { s: 1, x: 0.4 }), L(11, 22, 3.15, 8, WARM, 0, { s: 1, x: -0.4 }), L(12, 22, 3.15, 8, WARM, 0, { s: 1, x: 0.4 }),
   L(6, 6, 2.92, 6.5, TUBE, 1), L(12, 6, 2.92, 6, WARM), L(20, 6, 2.92, 6, SICK, 1), L(7, 14, 2.92, 6, SICK, 1), L(12, 14, 2.92, 6, RED), L(20, 14, 2.92, 6.5, TUBE, 1),
   L(5, 9, 2.92, 5.5, RED, 0, { dir: 'z' }), L(18, 11, 2.92, 5.5, TUBE, 1, { dir: 'z' }), L(18, 15, 2.7, 4, [1, 0.6, 0.15], 0, { tube: 0 }),
@@ -457,7 +472,8 @@ export const SIGNS = [
   { t: 'stay in the light', x: cellX(14), y: 1.7, z: cellZ(6) + 1.38, n: 'n', w: 2, k: 'scrawl' }, { t: 'it only moves when you blink', x: cellX(16), y: 1.6, z: cellZ(14) + 1.38, n: 'n', w: 2.4, k: 'scrawl' },
   { t: 'nobody was discharged', x: cellX(20), y: 1.6, z: cellZ(6) + 1.38, n: 'n', w: 2.5, k: 'scrawl' }, { t: 'he is still on the ward', x: cellX(9), y: 1.6, z: cellZ(14) + 1.38, n: 'n', w: 2.4, k: 'scrawl' },
   { t: 'it wears their faces', x: cellX(18) + 1.38, y: 1.6, z: cellZ(9), n: 'w', w: 2.3, k: 'scrawl' }, { t: 'do not fall asleep', x: cellX(5) + 1.38, y: 1.6, z: cellZ(8), n: 'w', w: 2.2, k: 'scrawl' },
-  { t: 'The deep', x: cellX(17) + 1.32, y: -0.72, z: cellZ(8), n: 'w', w: 1.5, k: 'warn' }, { t: 'keep digging', x: cellX(19) - 1.3, y: -5.2, z: cellZ(7) + 0.2, n: 'e', w: 1.8, k: 'scrawl' }, { t: 'it sleeps under the ward', x: cellX(19) - 0.3, y: -7.4, z: cellZ(18) - 1.3, n: 's', w: 2.2, k: 'scrawl' },
+  { t: 'The deep', x: cellX(17) + 1.28, y: -0.72, z: cellZ(8), n: 'w', w: 1.5, k: 'warn' }, { t: 'keep digging', x: cellX(19) - 1.24, y: -5.2, z: cellZ(7) + 0.2, n: 'e', w: 1.8, k: 'scrawl' }, { t: 'it sleeps under the ward', x: cellX(19) - 0.3, y: -7.4, z: cellZ(18) - 1.24, n: 's', w: 2.2, k: 'scrawl' },
+  { t: 'Level 15 only', x: cellX(13), y: -6.12, z: cellZ(17) - 1.2, n: 's', w: 1.7, k: 'warn' },
   { t: 'we dug too far', x: cellX(5) - 1.38, y: 1.6, z: cellZ(12), n: 'e', w: 2, k: 'scrawl' },
 ];
 for (const s of SIGNS) if (s.n === 'e' && (s.t === 'Be the Monster' || (s.t === 'Not safe' && s.x < 0))) s.y = 2.88;      // over the pipe, not behind it
