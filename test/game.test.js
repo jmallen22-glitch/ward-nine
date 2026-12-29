@@ -252,3 +252,20 @@ test('the Backrooms mode: switch on the power, find the way out, and it always e
     else a.st = 'out'; let t = 0; while (r.phase === 'hunt' && t < 400) { r.tick(TICK); t += TICK; for (const m of r.monsters) assert.ok(M.ceilAt(M.toI(m.x), M.toJ(m.z)) > 0 && M.toJ(m.z) > 44); assert.ok(!JSON.stringify(r.snapshot()).includes('null')); } assert.equal(r.phase, 'over'); lens.push(Math.round(t)); if (r.winner === 'miners') out++; if (s < 5) assert.equal(r.winner, 'miners'); secs(r, RULES.results + 0.2); assert.equal(r.phase, 'roam'); assert.equal(r.arena, 'base');
   } console.log('backrooms: lengths', lens.join(' '), 'somebody got out', out);
 });
+
+test('somebody who is invisible cannot get the voting room stuck, not even after a round', () => {
+  const { r, log } = solo(501, { solo: false }); const id = r.join({}), a = r.players.get(id); a.staff = 3; r.tick(TICK); r.handle(id, { t: 'staff', a: 'hide', on: true }); r.handle(id, { t: 'monster' }); assert.ok(!a.lobby, 'has to be seen first');
+  r.handle(id, { t: 'staff', a: 'hide', on: false }); r.handle(id, { t: 'monster' }); assert.ok(a.lobby); r.handle(id, { t: 'staff', a: 'hide', on: true }); assert.ok(!a.lobby, 'leaves the voting room'); const n = log.filter(l => l[1].t === 'roster').length; for (let i = 0; i < 1200; i++) r.tick(TICK); assert.equal(r.phase, 'roam'); assert.ok(log.filter(l => l[1].t === 'roster').length - n < 5, 'and nothing goes round in circles');
+});
+
+test('nobody is still held when a round is over, and nobody keeps hold of a new monster', () => {
+  const { r } = solo(502, { solo: false, bots: false }); const ids = [0, 1, 2].map(() => r.join({})), [a, b, c] = ids.map(i => r.players.get(i)); r.nextHunt = 0; go(r, a.id, 'base', 'infect'); r.time = 11; const secs = s => { for (let i = 0; i < s / TICK; i++) r.tick(TICK); };
+  Object.assign(b, { x: a.x + 1, z: a.z }); Object.assign(c, { x: a.x + 40 }); r.handle(a.id, { t: 'act', a: 'hold', q: b.id, m: 3, g: 4 }); assert.ok(a.hold); secs(0.3); r.handle(a.id, { t: 'act', a: 'rip', k: 1, h: 1 }); assert.equal(b.st, 'down'); for (let i = 0; i < 100 && b.role === 'miner'; i++) r.tick(TICK); assert.equal(b.role, 'monster'); assert.equal(a.hold, null);
+  r.handle(a.id, { t: 'act', a: 'rip', k: 0, h: 1 }); assert.equal(b.st, 'up', 'one of them cannot be torn'); Object.assign(c, { x: a.x + 1, z: a.z }); a.cdGrab = 0; r.handle(a.id, { t: 'act', a: 'hold', q: c.id, m: 3, g: 4 }); assert.ok(a.hold); r.finish('miners'); assert.equal(a.hold, null); assert.equal(r.snapshot().ps.find(p => p[0] === a.id)[21], 0);
+});
+
+test('coming in late is not surviving, frozen monsters thaw when staff go, and music can be stopped when you are out', () => {
+  const { r, log } = solo(503, { solo: false }); const id = r.join({}), a = r.players.get(id); a.staff = 1; r.tick(TICK); r.handle(id, { t: 'staff', a: 'freeze' }); assert.ok(r.roomMods.has('freeze')); const b = r.players.get(r.join({})); r.leave(id); assert.ok(!r.roomMods.has('freeze'));
+  go(r, b.id, 'base', 'classic'); const c = r.players.get(r.join({})); assert.equal(c.st, 'out'); r.finish('miners'); const d = r.players.get(r.join({})); const over = log.filter(l => l[1].e === 'over').at(-1)[1]; assert.equal(over.of, 4, 'only those who were in it'); assert.ok(!log.some(l => [c.id, d.id].includes(l[0]) && (l[1].e === 'pay' || l[1].e === 'xp')));
+  for (let i = 0; i < 220; i++) r.tick(TICK); assert.equal(r.phase, 'roam'); assert.ok(!c.late); b.st = 'out'; r.handle(b.id, { t: 'tune', k: 'snitch' }); assert.ok(!log.some(l => l[1].e === 'tune')); r.handle(b.id, { t: 'tune', k: '' }); assert.ok(log.some(l => l[1].e === 'tune' && l[1].k === ''));
+});

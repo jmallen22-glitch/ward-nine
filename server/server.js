@@ -94,7 +94,7 @@ function openRoom(o, wanted) {
       for (const w of wss.clients) if (w.pass === pass) dropStaff(w); note(what); return tell(`${p.name} is no longer staff`);
     } const m = Math.max(5, Math.min(60 * 24 * 30, +mins || 60));
     console.warn('staff', JSON.stringify({ at: new Date().toISOString(), room: code, staff: who, action: what, player: p.name, minutes: what === 'ban' ? m : undefined }));
-    if (what === 'mute') { ws.gag = !ws.gag; return push(e.clients.get(by.id), JSON.stringify({ t: 'ev', e: 'say', s: `${p.name} is ${ws.gag ? 'muted for everyone' : 'no longer muted'}` })); }
+    if (what === 'mute') { ws.gag = !ws.gag; if (ws.gag) e.room.ev({ e: 'tune', id: p.id, k: '' }); return push(e.clients.get(by.id), JSON.stringify({ t: 'ev', e: 'say', s: `${p.name} is ${ws.gag ? 'muted for everyone' : 'no longer muted'}` })); }
     if (what === 'ban') ban(ws, p.name, by.name, m * 60000);
     err(ws, what === 'ban' ? `You were banned by staff for ${m < 120 ? m + ' minutes' : m < 2880 ? Math.round(m / 60) + ' hours' : Math.round(m / 1440) + ' days'}` : 'You were removed by staff'); setTimeout(() => ws.close(1008, 'Removed'), what === 'ban' ? 1500 : 100);
   };
@@ -183,7 +183,7 @@ const server = http.createServer(async (req, res) => {
 
 const wss = new WebSocketServer({ noServer: true, maxPayload: 4096 });
 server.on('upgrade', (req, sock, head) => {
-  const ip = (process.env.TRUST_PROXY && req.headers['x-forwarded-for']?.split(',')[0].trim()) || req.socket.remoteAddress;
+  const ip = ((process.env.TRUST_PROXY || process.env.RENDER) && req.headers['x-forwarded-for']?.split(',')[0].trim()) || req.socket.remoteAddress;
   const bad = address(req)?.pathname !== '/ws' || (ORIGINS.length && !ORIGINS.includes(req.headers.origin))
     || wss.clients.size >= MAX_CLIENTS || (perIp.get(ip) || 0) >= MAX_PER_IP || isBanned(ip);
   sock.on('error', () => {});
@@ -203,8 +203,8 @@ wss.on('connection', ws => {
       if (m.t === 's') ws.seen = Date.now();
       if (m.t === 'enter') { if (ws.tokens > 8) { ws.tokens -= 8; enter(ws, m); } }
       else if (m.t === 'leave') leave(ws);
-      else if (m.t === 'mute') { if (ws.muted.size < 64 && Number.isInteger(m.id)) m.on ? ws.muted.add(m.id) : ws.muted.delete(m.id); }
-      else if (m.t === 'tune' && ws.gag) push(ws, JSON.stringify({ t: 'ev', e: 'say', s: 'Staff have muted you' }));
+      else if (m.t === 'mute') { if (!m.on) ws.muted.delete(m.id); else if (ws.muted.size < 64 && Number.isInteger(m.id)) ws.muted.add(m.id); }
+      else if (m.t === 'tune' && ws.gag && m.k !== '') push(ws, JSON.stringify({ t: 'ev', e: 'say', s: 'Staff have muted you' }));
       else if (m.t === 'staff' && m.a === 'login') staffLogin(ws, m.key);
       else if (m.t === 'ping') { push(ws, JSON.stringify({ t: 'pong', c: m.c })); speed(ws, m); }
       else if (m.t === 'oops') { if ((ws.oops = (ws.oops || 0) + 1) <= 4) console.warn('game problem', JSON.stringify({ ver: ws.ver, what: String(m.s || '').replace(/[^\x20-\x7e]/g, ' ').slice(0, 500) })); }
@@ -243,7 +243,7 @@ const loop = setInterval(() => {
   for (const ws of wss.clients) { ws.tokens = Math.min(60, ws.tokens + 45 * dt); ws.voice = Math.min(40, ws.voice + 30 * dt); }
   for (const [code, e] of rooms) {
     if (!e.clients.size) { e.empty += dt; if (e.empty > 20) rooms.delete(code); continue; }
-    try { e.room.tick(dt); const s = JSON.stringify(e.room.snapshot()); for (const ws of e.clients.values()) push(ws, s); }
+    try { e.room.tick(dt); const s = JSON.stringify(e.room.snapshot()); for (const ws of e.clients.values()) if (ws.bufferedAmount < 24 * 1024) push(ws, s); }      /* somebody whose connection is slow skips a few, or they would fall further and further behind */
     catch (x) { console.error('room', code, x); }
   }
 }, TICK * 1000);
