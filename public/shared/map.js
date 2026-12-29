@@ -36,6 +36,8 @@ export const ROOMS = [
   { name: 'Pump room', x: 20, z: 38, w: 5, d: 5, h: 4.2, wall: 'concrete', floor: 'concrete', roof: 'concrete' },
   { name: 'Sump', x: 15, z: 38, w: 4, d: 5, h: 3.6, wall: 'rock', floor: 'concrete', roof: 'rock' },
   { name: 'Staff booth', x: 18, z: 33, w: 2, d: 2, h: 2.8, wall: 'wall', floor: 'lino', roof: 'ceiling', safe: true, staff: true },
+  // The hall for the Flooded mode. The game builds what you see of it itself (Scripts/Extras.cs): it is not in the baked building
+  { name: 'Flooded ward', x: 27, z: 25, w: 9, d: 7, h: 5, wall: 'tiles', floor: 'tiles', roof: 'concrete' },
 ];
 const HALLS = [
   [12, 26, 1, 1, H], [12, 33, 1, 1, H], [13, 26, 1, 8, H], [3, 35, 1, 1, H], [10, 35, 1, 1, H], [6, 37, 3, 1, VENT], [8, 35, 1, 2, VENT],            // depot
@@ -162,7 +164,7 @@ export const MONSTER_BOARD = spotAt(7, 8, -1.32, 1.35, 0, 1);
 export const MONSTER_BUTTON = spotAt(8, 8, 0.75, 1, 0, 1); put('x', 8, 8, 0.75, 0, 0, 0.5, 0.95, 0.5); mdl('pedestal', 8, 8, 0.75, 0, 0, 1);
 /** Where people choose the next round: maps on one wall, modes on the other, a way back, and a clock. */
 const vx = cellX(11) + 1.4, vz = cellZ(21) + 1.4;
-export const VOTE = { maps: [-3.2, 0, 3.2].map(o => ({ x: vx + o, y: 1.55, z: vz - 2.78, r: 0 })), modes: [-3.75, -1.25, 1.25, 3.75].map(o => ({ x: vx + o, y: 1.55, z: vz + 2.78, r: 2 })), leave: { x: vx - 5.58, y: 1.3, z: vz, r: 1 }, clock: { x: vx + 5.58, y: 1.75, z: vz, r: 3 },
+export const VOTE = { maps: [-3.2, 0, 3.2].map(o => ({ x: vx + o, y: 1.55, z: vz - 2.78, r: 0 })), modes: [-4.4, -2.2, 0, 2.2, 4.4].map(o => ({ x: vx + o, y: 1.55, z: vz + 2.78, r: 2 })), leave: { x: vx - 5.58, y: 1.3, z: vz, r: 1 }, clock: { x: vx + 5.58, y: 1.75, z: vz, r: 3 },
   spawns: [[-1.8, -0.9], [0, -0.9], [1.8, -0.9], [-1.8, 0.9], [0, 0.9], [1.8, 0.9]].map(([x, z]) => ({ x: vx + x, y: 1, z: vz + z })) };
 export const NOTICE_BOARD = spotAt(10, 8, 0.4, 1.7, -1.36, 0); mdl('noticeboard', 10, 8, 0.4, -1.38, 1.7, 0);
 export const MOD_SHOP = spotAt(14, 9, 0.9, 1.1, 0.9, 3); put('x', 14, 9, 0.95, 0.9, 0, 0.7, 1.9, 1.5); mdl('modmachine', 14, 9, 0.95, 0.9, 0, 3);
@@ -470,6 +472,10 @@ export const ARENAS = {
   depot: { name: 'The depot', patrol: [[2, 25], [6, 25], [10, 25], [2, 29], [6, 29], [10, 29], [2, 33], [6, 33], [10, 33], [13, 28], [13, 32], [3, 37], [5, 38]], start: cells([[1, 24], [6, 24], [11, 24], [1, 29], [11, 29], [13, 30], [10, 34], [6, 29]]), monster: cells([[4, 37], [2, 37]]) },
   tunnels: { name: 'The tunnels', patrol: [[15, 25], [18, 27], [21, 28], [24, 28], [16, 30], [21, 33], [24, 33], [16, 35], [22, 40], [24, 42], [16, 40], [17, 42], [19, 30]], start: cells([[15, 25], [18, 26], [23, 25], [24, 29], [21, 29], [18, 30], [16, 31], [24, 33]]), monster: cells([[21, 41], [16, 41]]) },
 };
+/** The Flooded mode: a hall of platforms over water. They sink while somebody stands on them. */
+export const FLOOD = { x: cellX(31), z: cellZ(28), nx: 6, nz: 5, step: 3.5, half: 0.85, thick: 0.3, top: 2, water: 1, wet: 1.3 };
+FLOOD.pads = Array.from({ length: FLOOD.nx * FLOOD.nz }, (_, n) => ({ x: FLOOD.x + (n % FLOOD.nx - (FLOOD.nx - 1) / 2) * FLOOD.step, z: FLOOD.z + (Math.floor(n / FLOOD.nx) - (FLOOD.nz - 1) / 2) * FLOOD.step }));
+export const inFlood = (x, z) => roomIn(toI(x), toJ(z))?.name === 'Flooded ward';
 /** Where staff stand when they jump to a map: inside its staff room. */
 export const STAFF_SPOTS = { base: spot(15, 11, 1), depot: spot(10, 37, 1), tunnels: spot(18, 34, 1) };
 
@@ -492,6 +498,7 @@ export const LAMPS = [
   L(25, 6, 2.92, 6, TUBE, 1), L(29, 6, 2.92, 6, WARM), L(33, 6, 2.92, 6, RED), L(26, 14, 2.92, 6, SICK, 1), L(31, 14, 2.92, 6, TUBE), L(34, 14, 2.92, 6, WARM, 1), L(27, 10, 2.92, 6, RED, 0, { dir: 'z' }), L(35, 10, 2.92, 6, TUBE, 1, { dir: 'z' }),
   L(30, 9, 6.7, 12, MOON), L(32, 11, 6.7, 12, [0.75, 0.88, 1], 1), L(31, 10, 6.4, 7, [1, 0.62, 0.3], 0, { tube: 0 }), L(27, 1, 3.45, 7.5, [0.7, 0.95, 1]), L(29, 4, 3.45, 5, RED, 1), L(33, 1, 5.1, 9, [1, 0.55, 0.22], 0, { tube: 0 }), L(34, 3, 5.1, 8, MOON, 0, { tube: 0 }),
   L(26, 17, 3.1, 7, [0.6, 0.85, 1], 1), L(28, 19, 3.1, 5.5, SICK), L(31, 17, 3.3, 7, WARM, 1), L(31, 19, 3.3, 5, TUBE), L(35, 17, 3.1, 7, [1, 0.72, 0.5], 1), L(35, 20, 3.1, 5.5, RED),
+  L(28, 26, 4.8, 13, [0.5, 0.9, 0.85]), L(34, 26, 4.8, 13, [0.5, 0.9, 0.85], 1), L(31, 28, 4.8, 13, [1, 0.72, 0.45]), L(28, 30, 4.8, 13, [0.5, 0.9, 0.85], 1), L(34, 30, 4.8, 13, [0.5, 0.9, 0.85]),
   L(4, 17, 3.4, 8, [1, 0.62, 0.3], 0, { tube: 0 }), L(7, 18, 3.4, 8, [1, 0.62, 0.3], 1, { tube: 0 }), L(11, 17, 3.3, 6.5, SICK), L(14, 17, 3.3, 5.5, TUBE, 1), L(18, 17, 2.9, 6.5, [1, 0.9, 0.7]), L(22, 17, 4.9, 9, RED, 1),
 ];
 

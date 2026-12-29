@@ -116,7 +116,7 @@ test('the red button leads to a vote, and the round follows it', () => {
   const { r, log } = solo(3); const a = r.players.get(r.join({ look: {} })), b = r.players.get(r.join({ look: {} })); const run = s => { for (let i = 0; i < s / TICK; i++) r.tick(TICK); };
   r.handle(a.id, { t: 'vote', map: 'depot' }); assert.equal(a.vote, undefined, 'no voting from outside'); r.handle(a.id, { t: 'monster' }); assert.equal(M.roomAt(a.x, a.z), 'Voting room'); assert.ok(isSafe(a.x, a.z)); assert.notEqual(M.roomAt(b.x, b.z), 'Voting room');
   r.handle(a.id, { t: 'monster' }); assert.equal(M.roomAt(a.x, a.z), 'Main room'); run(1); assert.equal(r.callT, 0, 'nobody left, so no countdown');
-  r.handle(a.id, { t: 'monster' }); r.handle(b.id, { t: 'monster' }); for (const p of [a, b]) r.handle(p.id, { t: 'vote', map: 'tunnels', mode: 'duo' }); r.handle(b.id, { t: 'vote', map: 'nowhere', mode: 'x' }); assert.deepEqual(r.snapshot().vt, [2, [0, 0, 2], [0, 0, 2, 0]]);
+  r.handle(a.id, { t: 'monster' }); r.handle(b.id, { t: 'monster' }); for (const p of [a, b]) r.handle(p.id, { t: 'vote', map: 'tunnels', mode: 'duo' }); r.handle(b.id, { t: 'vote', map: 'nowhere', mode: 'x' }); assert.deepEqual(r.snapshot().vt, [2, [0, 0, 2], [0, 0, 2, 0, 0]]);
   run(4); assert.equal(r.phase, 'hunt'); assert.equal(r.arena, 'tunnels'); assert.equal(r.monsters.length, 2, 'two monsters'); assert.equal(r.monsters.filter(m => m.bot).length, 1); assert.ok(log.some(l => l[1].e === 'start' && l[1].mode === 'duo'));
   run(60); for (const m of r.monsters) assert.ok(ceilAt(toI(m.x), toJ(m.z)) > 0 && !isSafe(m.x, m.z)); const was = [...r.monsters].filter(m => m.bot)[0]; if (r.phase === 'hunt') assert.ok(Math.hypot(was.x - was.goal?.x || 1, 1) >= 0);
 });
@@ -183,4 +183,44 @@ test('the owner menu changes how many monsters roam and which ones, and nobody e
 test('the east wing is part of the main map', () => {
   for (const [name, i, j] of [['Atrium', 31, 11], ['Operating theatre', 28, 3], ['Chapel', 33, 2], ['Morgue', 26, 18], ['Laundry', 31, 18], ['Nursery', 35, 17]]) { assert.equal(M.roomAt(cellX(i), cellZ(j)), name); assert.ok(path(cellX(12), cellZ(6), cellX(i), cellZ(j), true), `a monster can get to ${name}`); }
   const { r } = solo(31, { bots: false }); r.join({ look: {} }); let east = 0, n = 0; for (let t = 0; t < 20 * 900; t++) { r.tick(TICK); if (t % 20 === 0) for (const m of r.roamers) { n++; if (m.x > 35) east++; } } console.log('time the monsters spend in the east wing', (100 * east / n).toFixed(0) + '%'); assert.ok(east / n > 0.12 && east / n < 0.7);
+});
+
+const secs = (r, s, each) => { for (let i = 0; i < s / TICK; i++) { each?.(); r.tick(TICK); } };
+const at = (p, h, m = {}) => ({ t: 's', h, l: [h[0] - 0.3, h[1] - 0.4, h[2]], r: [h[0] + 0.3, h[1] - 0.4, h[2]], y: 0, p: 0, f: 1, n: 0, ...m });
+
+test('the test room: you are a monster, the straw people can be caught, and nobody in the base is touched', () => {
+  const { r, log } = solo(5, { monster: 'player' }); const a = r.players.get(r.join({ look: {}, xp: 5000 })), b = r.players.get(r.join({ look: {} }));
+  r.handle(a.id, { t: 'sand', kind: 'warden' }); assert.equal(a.role, 'monster'); assert.equal(a.kind, 'warden'); assert.equal(M.roomAt(a.x, a.z), 'Depot'); secs(r, 1); assert.equal(r.dummies.length, RULES.dummies); assert.equal(r.miners.filter(p => p.dummy).length, 0);
+  a.staff = 0; r.handle(a.id, { t: 'sand', kind: 'widow' }); assert.equal(a.kind, 'hush', 'only the ones you have reached');
+  const q = r.dummies[0]; Object.assign(q, { stunT: 3, x: a.x + 0.5, z: a.z }); const pay = log.filter(l => l[1].e === 'pay').length; r.tick(TICK); r.tick(TICK); assert.equal(q.st, 'down'); assert.ok(log.some(l => l[1].e === 'caught' && l[1].dummy)); assert.equal(log.filter(l => l[1].e === 'pay').length, pay, 'practice pays nothing'); secs(r, 4); assert.equal(q.st, 'up', 'and gets up again');
+  a.kind = 'choir'; a.cdPower = 0; b.x = a.x; b.z = a.z; r.handle(a.id, { t: 'act', a: 'power' }); assert.ok(!log.filter(l => l[1].e === 'power').at(-1)[1].by.includes(b.id)); assert.ok(!(b.slowT > 0));
+  r.handle(a.id, { t: 'sand', off: 1 }); assert.equal(a.role, 'miner'); assert.ok(isSafe(a.x, a.z)); assert.equal(r.dummies.length, 0);
+  r.handle(a.id, { t: 'sand' }); r.phase === 'roam' && go(r, b.id, 'tunnels', 'classic'); assert.ok(!a.sand); assert.equal(r.dummies.length, 0); assert.equal(r.monsters.length, 1);
+});
+
+test('traps hold a monster, flash bombs daze it, and neither can be used in the wrong place', () => {
+  const { r, log } = solo(6); const a = r.players.get(r.join({ look: {} })); secs(r, 0.1); const said = () => log.filter(l => l[1].e === 'say').at(-1)?.[1].s;
+  r.handle(a.id, { t: 'gear', a: 'trap', p: [a.x, 0.3, a.z] }); assert.match(said(), /outside the safe room/); assert.equal(r.traps.length, 0);
+  const x = cellX(8), z = cellZ(6); const stand = () => Object.assign(a, { x, y: 0.8, z, st: 'up' }); stand(); r.many = 0; r.keepCompany(); r.handle(a.id, { t: 'gear', a: 'trap', p: [x, 0.3, z] }); assert.equal(r.traps.length, 1); assert.deepEqual(log.filter(l => l[1].t === 'traps').at(-1)[1].l[0].slice(1, 3), [Math.round(r.traps[0].x * 100) / 100, Math.round(r.traps[0].z * 100) / 100]);
+  secs(r, 1, stand); r.handle(a.id, { t: 'gear', a: 'trap', p: [x + 1, 0.3, z] }); secs(r, 1, stand); r.handle(a.id, { t: 'gear', a: 'trap', p: [x - 1, 0.3, z] }); assert.equal(r.traps.length, 2, 'two at once'); assert.match(said(), /2 traps/);
+  Object.assign(a, { x: M.SPAWNS[0].x, z: M.SPAWNS[0].z }); r.many = 1; r.keepCompany(); const mo = r.roamers[0]; Object.assign(mo, { x, z, okx: x, okz: z }); r.tick(TICK); assert.ok(mo.stunT > RULES.trapHold - 0.2); assert.equal(r.traps.length, 1); const was = mo.x; secs(r, 5); assert.ok(Math.abs(mo.x - was) < 0.01, 'held'); secs(r, 6); assert.notEqual(mo.x, was, 'and then it is free');
+  stand(); a.mods = new Set(['god']); Object.assign(mo, { x: x + 4, z, okx: x + 4, okz: z, stunT: 0 }); r.handle(a.id, { t: 'gear', a: 'flash', p: [x, 1, z], v: [3, 1, 0] }); assert.ok(log.some(l => l[1].e === 'toss')); secs(r, RULES.fuse + 0.1, () => { stand(); mo.x = x + 4; mo.z = z; }); const bang = log.filter(l => l[1].e === 'bang').at(-1)[1]; assert.ok(bang.by.includes(mo.id)); assert.ok(mo.stunT > 3); assert.ok(ceilAt(toI(bang.p[0]), toJ(bang.p[2])) > 0);
+  r.handle(a.id, { t: 'gear', a: 'flash', p: [1, 1, 1], v: ['x', null, 1e9] }); r.handle(a.id, { t: 'gear', a: 'trap', p: null });
+});
+
+test('a big bag holds five', () => {
+  const { r } = solo(8); const a = r.players.get(r.join({ look: {} })); const take = () => { for (const o of r.loot) if (!o.safe && o.on) { Object.assign(a, { x: o.x, y: 0.7, z: o.z }); r.restHands(a); r.carryLoot(a); } }; take(); assert.equal(a.bag, 3); r.handle(a.id, { t: 'gear', a: 'bag', on: 1 }); take(); assert.equal(a.bag, 5);
+});
+
+test('Flooded: platforms sink under you, falling in puts you out, rounds get quicker and it always ends', () => {
+  let live = 0, won = 0, len = []; for (let s = 1; s <= 30; s++) {
+    const { r, log } = solo(s); const a = r.players.get(r.join({ look: {} })); r.phase = 'roam'; go(r, a.id, 'base', 'flood'); assert.equal(r.arena, 'flood'); assert.equal(r.miners.length, 5); assert.equal(r.monsters.length, 0); assert.ok(M.inFlood(a.x, a.z));
+    if (s === 1) { secs(r, RULES.floodWait + 1); const q = r.pads.find(q => Math.hypot(q.x - a.x, q.z - a.z) < 0.1); assert.ok(q.y < M.FLOOD.top - 0.15, 'it sinks'); a.y = 1; r.tick(TICK); assert.equal(a.st, 'out'); assert.ok(log.some(l => l[1].e === 'splash' && l[1].id === a.id)); }
+    let t = 0; while (r.phase === 'hunt' && t < 300) { if (a.st === 'up') { const q = r.pads.filter(q => q.on && !(q.gone > 0)).sort((m, n) => n.y - m.y)[0]; if (a.y < 2.2) Object.assign(a, { x: q.x, z: q.z }); a.y = Math.max(...r.pads.filter(q => Math.hypot(q.x - a.x, q.z - a.z) < 1).map(q => q.y)) + 0.8; } r.tick(TICK); t += TICK; const n = r.snapshot(); assert.equal(n.fl[5].length, 30); assert.ok(!JSON.stringify(n).includes('null')); }
+    assert.equal(r.phase, 'over'); assert.ok(t < 200); len.push(Math.round(t)); if (r.winner === 'miners') live++; if (a.st === 'up') won++; const over = log.filter(l => l[1].e === 'over').at(-1)[1]; assert.equal(over.mode, 'flood'); secs(r, RULES.results + 0.2); assert.equal(r.phase, 'roam'); assert.equal(r.arena, 'base'); assert.equal(r.mode, 'classic'); assert.equal(M.roomAt(a.x, a.z), 'Main room');
+  } console.log('flooded: lengths', len.join(' '), 'you last', won); assert.ok(live > 20);
+});
+
+test('every platform left in the Flooded mode can be hopped to', () => {
+  const { r } = solo(9); const a = r.players.get(r.join({ look: {} })); go(r, a.id, 'base', 'flood'); for (let n = 0; n < 6; n++) r.nextLevel(); const on = r.pads.map((q, i) => (q.on ? i : -1)).filter(i => i >= 0), seen = new Set([on[0]]), todo = [on[0]]; while (todo.length) for (const k of r.beside(todo.pop())) if (r.pads[k].on && !seen.has(k)) { seen.add(k); todo.push(k); } assert.equal(seen.size, on.length); assert.ok(on.length >= 14 && on.length < 30); console.log('platforms at the end', on.length);
 });

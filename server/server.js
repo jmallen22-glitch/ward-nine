@@ -10,14 +10,14 @@ import { WebSocketServer } from 'ws';
 import { Room, RULES, TICK } from '../public/shared/room.js';
 import { cleanCode } from '../public/shared/catalog.js';
 
-const LATEST = process.env.LATEST || '1.8';      // the version on the website. Older games are told about it
+const LATEST = process.env.LATEST || '1.9';      // the version on the website. Older games are told about it
 const newer = (a, b) => { const [x, y] = [a, b].map(v => v.split('.').map(Number)); return x[0] > y[0] || (x[0] === y[0] && x[1] > y[1]); };
 const PORT = +process.env.PORT || 8080;
 const MAX_CLIENTS = +process.env.MAX_CLIENTS || 400;
 const MAX_PER_IP = +process.env.MAX_PER_IP || 24;
 const ORIGINS = (process.env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);   // empty: any
 const PUBLIC = fileURLToPath(new URL('../public', import.meta.url));
-const TYPES = { '.mp4': 'video/mp4', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.woff2': 'font/woff2', '.css': 'text/css' };
+const TYPES = { '.mp4': 'video/mp4', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.woff2': 'font/woff2', '.css': 'text/css', '.txt': 'text/plain; charset=utf-8' };
 
 // The website's download button. INVITE_URL is Meta's own invite link. DOWNLOAD_URL is where the app file is kept, or put WardNine.apk in public/
 const link = v => { try { const u = new URL(v); return u.protocol === 'https:' ? u.href : ''; } catch { return ''; } }, INVITE = link(process.env.INVITE_URL), DOWNLOAD = link(process.env.DOWNLOAD_URL), APK = join(PUBLIC, 'WardNine.apk');
@@ -131,7 +131,7 @@ function enter(ws, m) {
   e.joining = ws;                         // join() speaks to the player before it returns their id
   const id = e.room.join({ name: m.name, look: m.look, want: m.want, kind: m.kind, xp: m.xp });
   e.joining = null; e.clients.set(id, ws); e.empty = 0;
-  ws.pid = id; ws.entry = e; if (ws.staff) e.room.players.get(id).staff = ws.level;
+  ws.pid = id; ws.entry = e; if (ws.staff) e.room.players.get(id).staff = ws.level; if (newer('1.9', ws.ver || '1.3')) e.room.players.get(id).old = true;
   e.room.roster();
   if (newer(LATEST, ws.ver || '1.3')) setTimeout(() => push(ws, JSON.stringify({ t: 'ev', e: 'say', s: `Version ${LATEST} is out. Get it at ward-nine.onrender.com` })), 7000);
 }

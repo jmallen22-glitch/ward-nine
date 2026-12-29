@@ -154,11 +154,14 @@ export const MONSTERS = [
   { id: 'widow', name: 'The Widow', level: 35, line: 'Four legs too many. Can spin a web', speed: 1.1, reach: 1.2, shriek: 15, power: { id: 'web', name: 'Web', tip: 'Sticks the closest person you can see to the floor', every: 18, lasts: 0.6 } },
 ];
 /** Ways to play Be the Monster. */
-export const MODES = ['classic', 'shift', 'duo', 'infect'];
+export const MODES = ['classic', 'shift', 'duo', 'infect', 'flood'];
+/** Things from the gear shop, for the main map. The bag and the map last for ever; the others are used up. */
+export const GEAR = [{ id: 'map', name: 'Map', price: 120 }, { id: 'bag', name: 'Big bag', price: 150 }, { id: 'trap', name: 'Trap', price: 25, most: 5 }, { id: 'flash', name: 'Flash bomb', price: 20, most: 5 }];
 /** The soundboard, for the owner and co-owners. */
 /** Why somebody can be reported on the board. */
 export const REASONS = ['Cheating', 'Being mean', 'Bad name'];
-export const SOUNDS = [{ id: 'airhorn', name: 'Air horn' }, { id: 'boom', name: 'Boom' }, { id: 'boing', name: 'Boing' }, { id: 'drums', name: 'Ba dum tss' }, { id: 'trombone', name: 'Sad trombone' }, { id: 'quack', name: 'Quack' }, { id: 'whoopee', name: 'Whoopee' }, { id: 'laugh', name: 'Evil laugh' }, { id: 'applause', name: 'Applause' }, { id: 'crickets', name: 'Crickets' }, { id: 'scratch', name: 'Record scratch' }, { id: 'laser', name: 'Laser' }, { id: 'honk', name: 'Honk' }, { id: 'ghost', name: 'Ghost' }, { id: 'knock', name: 'Knock knock' }];
+/** The first 24 are real recordings (see public/sound-credits.txt), the rest were made for the game. */
+export const SOUNDS = [{ id: 'dog', name: 'Dog' }, { id: 'cat', name: 'Cat' }, { id: 'rooster', name: 'Rooster' }, { id: 'cow', name: 'Cow' }, { id: 'pig', name: 'Pig' }, { id: 'sheep', name: 'Sheep' }, { id: 'crow', name: 'Crow' }, { id: 'crickets', name: 'Crickets' }, { id: 'giggle', name: 'Laughing' }, { id: 'applause', name: 'Slow clap' }, { id: 'sneeze', name: 'Sneeze' }, { id: 'snore', name: 'Snoring' }, { id: 'baby', name: 'Crying baby' }, { id: 'glass', name: 'Glass breaking' }, { id: 'knock', name: 'Knocking' }, { id: 'creak', name: 'Creaky door' }, { id: 'honk', name: 'Car horn' }, { id: 'police', name: 'Police siren' }, { id: 'alarm', name: 'Alarm clock' }, { id: 'bells', name: 'Church bells' }, { id: 'thunder', name: 'Thunder' }, { id: 'toilet', name: 'Toilet flush' }, { id: 'chainsaw', name: 'Chainsaw' }, { id: 'fireworks', name: 'Fireworks' }, { id: 'airhorn', name: 'Air horn' }, { id: 'boom', name: 'Boom' }, { id: 'boing', name: 'Boing' }, { id: 'drums', name: 'Ba dum tss' }, { id: 'trombone', name: 'Sad trombone' }, { id: 'quack', name: 'Quack' }, { id: 'whoopee', name: 'Whoopee' }, { id: 'laugh', name: 'Evil laugh' }, { id: 'scratch', name: 'Record scratch' }, { id: 'laser', name: 'Laser' }, { id: 'ghost', name: 'Ghost' }];
 export const monster = id => MONSTERS.find(m => m.id === id) || MONSTERS[0];
 /** Experience needed to go from one level to the next grows a little each time. */
 export const levelOf = xp => { let l = 1, need = 60; xp = Math.max(0, xp | 0); while (xp >= need && l < 50) { xp -= need; l++; need = Math.round(need * 1.25); } return { level: l, into: xp, need }; };
