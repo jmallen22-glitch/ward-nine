@@ -154,7 +154,7 @@ export const MONSTERS = [
   { id: 'widow', name: 'The Widow', level: 35, line: 'Four legs too many. Can spin a web', speed: 1.1, reach: 1.2, shriek: 15, power: { id: 'web', name: 'Web', tip: 'Sticks the closest person you can see to the floor', every: 18, lasts: 0.6 } },
 ];
 /** Ways to play Be the Monster. */
-export const MODES = ['classic', 'shift', 'duo', 'infect', 'flood'];
+export const MODES = ['classic', 'shift', 'duo', 'infect', 'flood', 'back'];
 /** Things from the gear shop, for the main map. The bag and the map last for ever; the others are used up. */
 export const GEAR = [{ id: 'map', name: 'Map', price: 120 }, { id: 'bag', name: 'Big bag', price: 150 }, { id: 'trap', name: 'Trap', price: 25, most: 5 }, { id: 'flash', name: 'Flash bomb', price: 20, most: 5 }];
 /** The soundboard, for the owner and co-owners. */

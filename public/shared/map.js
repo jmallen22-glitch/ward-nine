@@ -1,6 +1,6 @@
 // An abandoned underground base: a grid of cells with a ceiling height each (0 = solid), doorways between some cells, and box-shaped props.
 // Collision, line of sight and path-finding all live here so the server and the client agree.
-export const CELL = 2.8, W = 37, D = 44, MID = 10.5, MX = 12.5;     // MID and MX: the row and the column the main room is centred on
+export const CELL = 2.8, W = 37, D = 66, MID = 10.5, MX = 12.5;     // MID and MX: the row and the column the main room is centred on
 export const VENT = 1.5;               // players fit in the air ducts, monsters do not
 const ceil = new Float32Array(W * D);
 const H = 3;                           // corridor height
@@ -38,6 +38,8 @@ export const ROOMS = [
   { name: 'Staff booth', x: 18, z: 33, w: 2, d: 2, h: 2.8, wall: 'wall', floor: 'lino', roof: 'ceiling', safe: true, staff: true },
   // The hall for the Flooded mode. The game builds what you see of it itself (Scripts/Extras.cs): it is not in the baked building
   { name: 'Flooded ward', x: 27, z: 25, w: 9, d: 7, h: 5, wall: 'tiles', floor: 'tiles', roof: 'concrete' },
+  // The Backrooms, far away from everything. The game builds what you see of these too (Scripts/Backrooms.cs)
+  { name: 'Backrooms', x: 1, z: 46, w: 26, d: 18, h: 2.7, wall: 'plaster', floor: 'carpet', roof: 'ceiling' },
 ];
 const HALLS = [
   [12, 26, 1, 1, H], [12, 33, 1, 1, H], [13, 26, 1, 8, H], [3, 35, 1, 1, H], [10, 35, 1, 1, H], [6, 37, 3, 1, VENT], [8, 35, 1, 2, VENT],            // depot
@@ -152,6 +154,28 @@ for (const q of ROOMS.filter(r => r.safe && r.name !== 'Main room')) {
 }
 export const SHUT = shut;
 
+// ---------- the Backrooms: rooms inside rooms, all alike. Worked out from a fixed seed, so that it is the same maze every time
+export const BACK = { x: 1, z: 46, w: 26, d: 18, h: 2.7, pillars: [], lamps: [] };
+{ let s = 90210; const rnd = () => ((s = (s * 48271) % 2147483647) / 2147483647), int = (a, b) => a + Math.floor(rnd() * (b - a + 1)), walls = new Map(), key = (i, j, a, b) => edge(i, j, a, b);
+  const wall = (i, j, a, b) => walls.set(key(i, j, a, b), [i, j, a, b]);
+  const split = (x, z, w, d) => {
+    if (w * d <= int(9, 26) || (w < 4 && d < 4)) return; const across = w > d ? true : w < d ? false : rnd() < 0.5;
+    if (across) { const c = int(2, w - 2), gaps = new Set([int(0, d - 1)]); for (let k = 0; k < d; k++) if (rnd() < 0.2) gaps.add(k); for (let k = 0; k < d; k++) if (!gaps.has(k)) wall(x + c - 1, z + k, x + c, z + k); split(x, z, c, d); split(x + c, z, w - c, d); }
+    else { const c = int(2, d - 2), gaps = new Set([int(0, w - 1)]); for (let k = 0; k < w; k++) if (rnd() < 0.2) gaps.add(k); for (let k = 0; k < w; k++) if (!gaps.has(k)) wall(x + k, z + c - 1, x + k, z + c); split(x, z, w, c); split(x, z + c, w, d - c); }
+  };
+  split(BACK.x, BACK.z, BACK.w, BACK.d);
+  const inside = (i, j) => i >= BACK.x && j >= BACK.z && i < BACK.x + BACK.w && j < BACK.z + BACK.d, touches = (i, j) => [[i, j, i + 1, j], [i, j + 1, i + 1, j + 1], [i, j, i, j + 1], [i + 1, j, i + 1, j + 1]].some(e => walls.has(key(...e)));      // any wall at the corner where four squares meet
+  for (let j = BACK.z; j < BACK.z + BACK.d - 1; j++) for (let i = BACK.x; i < BACK.x + BACK.w - 1; i++) if (!touches(i, j)) { if (rnd() < 0.3) wall(...(rnd() < 0.5 ? [i, j, i + 1, j] : [i, j, i, j + 1])); else if (rnd() < 0.42) { const x = cellX(i) + CELL / 2, z = cellZ(j) + CELL / 2; box('back', x, 0, z, 0.56, BACK.h, 0.56); BACK.pillars.push([x, z]); } }
+  { const seen = new Set(), todo = []; const go = (i, j) => { const k = j * W + i; if (inside(i, j) && !seen.has(k)) { seen.add(k); todo.push([i, j]); } }; const flood = () => { while (todo.length) { const [i, j] = todo.pop(); for (const [a, b] of [[i + 1, j], [i - 1, j], [i, j + 1], [i, j - 1]]) if (!walls.has(key(i, j, a, b))) go(a, b); } };      // knock a hole into anything that was closed off
+    go(BACK.x, BACK.z); flood(); for (const [k, [i, j, a, b]] of [...walls]) if (seen.has(j * W + i) !== seen.has(b * W + a)) { walls.delete(k); go(i, j); go(a, b); flood(); } }
+  for (const [k, [i, j, a, b]] of walls) { shut.add(k); const x = (cellX(i) + cellX(a)) / 2, z = (cellZ(j) + cellZ(b)) / 2; box('back', x, 0, z, i === a ? CELL + 0.2 : 0.2, BACK.h, i === a ? 0.2 : CELL + 0.2); }
+  BACK.walls = [...walls.values()];
+  for (let j = BACK.z; j < BACK.z + BACK.d; j++) for (let i = BACK.x; i < BACK.x + BACK.w; i++) if ((i + j) % 2 === 0) { const dark = Math.hypot(i - 21, j - 50) < 2.6 || Math.hypot(i - 6, j - 59) < 2.4; if (dark || rnd() < 0.07) continue; BACK.lamps.push([i, j, rnd() < 0.12 ? 1 : 0]); }      // two places where the lights have gone
+  // things on the walls: switches for the power, and ways out. x and z are on the face of the wall; r is the way they face
+  const face = (i, j, side) => { const [dx, dz, r] = [[0, -1, 0], [-1, 0, 1], [0, 1, 2], [1, 0, 3]][side], out = !inside(i + dx, j + dz) || walls.has(key(i, j, i + dx, j + dz)), t = inside(i + dx, j + dz) ? 0.1 : 0; return out ? { x: cellX(i) + dx * (CELL / 2 - t), z: cellZ(j) + dz * (CELL / 2 - t), r, i, j } : null; };
+  BACK.switches = []; for (let n = 0; n < 900 && BACK.switches.length < 14; n++) { const f = face(int(BACK.x, BACK.x + BACK.w - 1), int(BACK.z, BACK.z + BACK.d - 1), int(0, 3)); if (f && !BACK.switches.some(q => Math.hypot(q.x - f.x, q.z - f.z) < 11)) BACK.switches.push({ ...f, y: 1.25 }); }
+  BACK.exits = [[1, 55, 1], [26, 54, 3], [13, 46, 0], [14, 63, 2]].map(([i, j, side]) => ({ ...face(i, j, side), y: 0 })); }
+
 // ---------- furniture. Plenty of it is there to be grabbed, climbed and hidden behind. Kind 'x' is collision only.
 const spotAt = (i, j, ox, y, oz, r = 0) => { const [x, z] = at(i, j, ox, oz); return { x, y, z, r }; };
 export const BREAKER = spotAt(10, 11, -0.95, 1.2, 0, 1);
@@ -164,7 +188,7 @@ export const MONSTER_BOARD = spotAt(7, 8, -1.32, 1.35, 0, 1);
 export const MONSTER_BUTTON = spotAt(8, 8, 0.75, 1, 0, 1); put('x', 8, 8, 0.75, 0, 0, 0.5, 0.95, 0.5); mdl('pedestal', 8, 8, 0.75, 0, 0, 1);
 /** Where people choose the next round: maps on one wall, modes on the other, a way back, and a clock. */
 const vx = cellX(11) + 1.4, vz = cellZ(21) + 1.4;
-export const VOTE = { maps: [-3.2, 0, 3.2].map(o => ({ x: vx + o, y: 1.55, z: vz - 2.78, r: 0 })), modes: [-4.4, -2.2, 0, 2.2, 4.4].map(o => ({ x: vx + o, y: 1.55, z: vz + 2.78, r: 2 })), leave: { x: vx - 5.58, y: 1.3, z: vz, r: 1 }, clock: { x: vx + 5.58, y: 1.75, z: vz, r: 3 },
+export const VOTE = { maps: [-4.05, -1.35, 1.35, 4.05].map(o => ({ x: vx + o, y: 1.55, z: vz - 2.78, r: 0 })), modes: [-4.6, -2.76, -0.92, 0.92, 2.76, 4.6].map(o => ({ x: vx + o, y: 1.55, z: vz + 2.78, r: 2 })), leave: { x: vx - 5.58, y: 1.3, z: vz, r: 1 }, clock: { x: vx + 5.58, y: 1.75, z: vz, r: 3 },
   spawns: [[-1.8, -0.9], [0, -0.9], [1.8, -0.9], [-1.8, 0.9], [0, 0.9], [1.8, 0.9]].map(([x, z]) => ({ x: vx + x, y: 1, z: vz + z })) };
 export const NOTICE_BOARD = spotAt(10, 8, 0.4, 1.7, -1.36, 0); mdl('noticeboard', 10, 8, 0.4, -1.38, 1.7, 0);
 export const MOD_SHOP = spotAt(14, 9, 0.9, 1.1, 0.9, 3); put('x', 14, 9, 0.95, 0.9, 0, 0.7, 1.9, 1.5); mdl('modmachine', 14, 9, 0.95, 0.9, 0, 3);
@@ -471,6 +495,7 @@ export const ARENAS = {
   base: { name: 'The base', patrol: PATROL, start: cells([[4, 3], [10, 4], [20, 3], [2, 9], [22, 11], [12, 17], [18, 12], [12, 6], [30, 11], [28, 3], [26, 14], [35, 11]]), monster: cells([[4, 17], [7, 17]]) },
   depot: { name: 'The depot', patrol: [[2, 25], [6, 25], [10, 25], [2, 29], [6, 29], [10, 29], [2, 33], [6, 33], [10, 33], [13, 28], [13, 32], [3, 37], [5, 38]], start: cells([[1, 24], [6, 24], [11, 24], [1, 29], [11, 29], [13, 30], [10, 34], [6, 29]]), monster: cells([[4, 37], [2, 37]]) },
   tunnels: { name: 'The tunnels', patrol: [[15, 25], [18, 27], [21, 28], [24, 28], [16, 30], [21, 33], [24, 33], [16, 35], [22, 40], [24, 42], [16, 40], [17, 42], [19, 30]], start: cells([[15, 25], [18, 26], [23, 25], [24, 29], [21, 29], [18, 30], [16, 31], [24, 33]]), monster: cells([[21, 41], [16, 41]]) },
+  backrooms: { name: 'The Backrooms', patrol: [[2, 47], [7, 48], [12, 47], [17, 48], [22, 47], [25, 50], [3, 52], [9, 53], [14, 52], [19, 54], [24, 55], [2, 57], [7, 58], [12, 58], [17, 59], [22, 60], [4, 62], [10, 62], [15, 62], [20, 63], [25, 62]], start: cells([[2, 47], [6, 48], [10, 47], [3, 51], [8, 52], [12, 50], [2, 55], [7, 56], [12, 55], [4, 60], [9, 61], [13, 60]]), monster: cells([[24, 48], [25, 55], [23, 62]]) },
 };
 /** The Flooded mode: a hall of platforms over water. They sink while somebody stands on them. */
 export const FLOOD = { x: cellX(31), z: cellZ(28), nx: 6, nz: 5, step: 3.5, half: 0.85, thick: 0.3, top: 2, water: 1, wet: 1.3 };
@@ -499,6 +524,7 @@ export const LAMPS = [
   L(30, 9, 6.7, 12, MOON), L(32, 11, 6.7, 12, [0.75, 0.88, 1], 1), L(31, 10, 6.4, 7, [1, 0.62, 0.3], 0, { tube: 0 }), L(27, 1, 3.45, 7.5, [0.7, 0.95, 1]), L(29, 4, 3.45, 5, RED, 1), L(33, 1, 5.1, 9, [1, 0.55, 0.22], 0, { tube: 0 }), L(34, 3, 5.1, 8, MOON, 0, { tube: 0 }),
   L(26, 17, 3.1, 7, [0.6, 0.85, 1], 1), L(28, 19, 3.1, 5.5, SICK), L(31, 17, 3.3, 7, WARM, 1), L(31, 19, 3.3, 5, TUBE), L(35, 17, 3.1, 7, [1, 0.72, 0.5], 1), L(35, 20, 3.1, 5.5, RED),
   L(28, 26, 4.8, 13, [0.5, 0.9, 0.85]), L(34, 26, 4.8, 13, [0.5, 0.9, 0.85], 1), L(31, 28, 4.8, 13, [1, 0.72, 0.45]), L(28, 30, 4.8, 13, [0.5, 0.9, 0.85], 1), L(34, 30, 4.8, 13, [0.5, 0.9, 0.85]),
+  ...BACK.lamps.map(([i, j, f]) => ({ ...L(i, j, 2.68, 5.8, [1.6, 1.42, 0.86], f), quiet: 1 })),
   L(4, 17, 3.4, 8, [1, 0.62, 0.3], 0, { tube: 0 }), L(7, 18, 3.4, 8, [1, 0.62, 0.3], 1, { tube: 0 }), L(11, 17, 3.3, 6.5, SICK), L(14, 17, 3.3, 5.5, TUBE, 1), L(18, 17, 2.9, 6.5, [1, 0.9, 0.7]), L(22, 17, 4.9, 9, RED, 1),
 ];
 
