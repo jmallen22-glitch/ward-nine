@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+Disallow: /download
+Sitemap: https://ward-nine.onrender.com/sitemap.xml

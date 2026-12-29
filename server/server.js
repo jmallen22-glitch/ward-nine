@@ -18,7 +18,7 @@ const MAX_CLIENTS = +process.env.MAX_CLIENTS || 400;
 const MAX_PER_IP = +process.env.MAX_PER_IP || 24;
 const ORIGINS = (process.env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);   // empty: any
 const PUBLIC = fileURLToPath(new URL('../public', import.meta.url));
-const TYPES = { '.mp4': 'video/mp4', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.woff2': 'font/woff2', '.css': 'text/css', '.txt': 'text/plain; charset=utf-8' };
+const TYPES = { '.mp4': 'video/mp4', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.woff2': 'font/woff2', '.css': 'text/css', '.txt': 'text/plain; charset=utf-8', '.xml': 'application/xml; charset=utf-8' };
 
 // The website's download button. INVITE_URL is Meta's own invite link. DOWNLOAD_URL is where the app file is kept, or put WardNine.apk in public/
 const link = v => { try { const u = new URL(v); return u.protocol === 'https:' ? u.href : ''; } catch { return ''; } }, INVITE = link(process.env.INVITE_URL), DOWNLOAD = link(process.env.DOWNLOAD_URL), APK = join(PUBLIC, 'WardNine.apk');
