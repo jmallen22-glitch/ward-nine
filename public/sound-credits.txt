@@ -1,0 +1,20 @@
+Sounds in Ward Nine that were made by other people. Thank you to all of them.
+
+MUSIC ON THE SOUNDBOARD
+All of it is by Kevin MacLeod (incompetech.com), licensed under Creative Commons: By Attribution 4.0, https://creativecommons.org/licenses/by/4.0/
+Changes: cut to 45 seconds, made mono, and set to one loudness.
+"Monkeys Spinning Monkeys", "Sneaky Snitch", "Fluffing a Duck", "Spazzmatica Polka", "Hyperfun", "Hustle", "Scheming Weasel", "Club Seamus", "Cloud Dancer", "Le Grand Chase", "Farting Around", "Hillbilly Swing"
+
+SCREAMS, collected by the C-Dogs SDL project (https://github.com/cxong/cdogs-sdl)
+Changes: an echo was added, and some were slowed down and mixed for the monsters.
+"Male_Thijs_loud_scream" by thanvannispen, http://freesound.org/people/thanvannispen/sounds/9432/, licensed under Creative Commons: By Attribution 4.0
+"women_scream_AAA.aiff" by thanvannispen, https://www.freesound.org/people/thanvannispen/sounds/9429/, licensed under Creative Commons: By Attribution 4.0
+"human male scream multi" by JohnsonBrandEditing, http://freesound.org/people/JohnsonBrandEditing/sounds/173944/, CC0 (public domain)
+"pandoramachineannalisaloefflerscreams_03.flac" by pushkin, https://www.freesound.org/people/pushkin/sounds/241591/, CC0 (public domain)
+"WomanScream.wav" by Archeos, https://www.freesound.org/people/Archeos/sounds/261419/, CC0 (public domain)
+
+TEARING
+"1_Knife_Slash_A.wav" by lmbubec, http://www.freesound.org/people/lmbubec/sounds/118792/, CC0 (public domain)
+"Zombie Flesh Bites" by MrPokephile, http://www.freesound.org/people/MrPokephile/sounds/155973/, CC0 (public domain)
+
+Everything else was made for the game.

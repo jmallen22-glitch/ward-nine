@@ -141,7 +141,7 @@ test('the soundboard is for co-owners, and only plays sounds it knows', () => {
 
 test('anybody can play music, but only tunes it knows, and not too fast', () => {
   const { r, log } = solo(3); const p = r.players.get(r.join({ look: {} })); r.tick(TICK); const n = e => log.filter(l => l[1].e === e).length, wait = s => { for (let i = 0; i < s * 20; i++) r.tick(TICK); };
-  for (const k of ['nope', null, undefined, 5, {}, ['rave']]) r.handle(p.id, { t: 'tune', k }); assert.equal(n('tune'), 0); r.handle(p.id, { t: 'tune', k: 'rave' }); r.handle(p.id, { t: 'tune', k: 'surf' }); assert.equal(n('tune'), 1); wait(1); r.handle(p.id, { t: 'tune', k: '' }); assert.equal(n('tune'), 2);
+  for (const k of ['nope', null, undefined, 5, {}, ['snitch']]) r.handle(p.id, { t: 'tune', k }); assert.equal(n('tune'), 0); r.handle(p.id, { t: 'tune', k: 'snitch' }); r.handle(p.id, { t: 'tune', k: 'duck' }); assert.equal(n('tune'), 1); wait(1); r.handle(p.id, { t: 'tune', k: '' }); assert.equal(n('tune'), 2);
   r.handle(p.id, { t: 'tune', s: 'dog' }); assert.equal(n('sound'), 0, 'the recordings are gone'); r.handle(p.id, { t: 'tune', s: 'boing' }); wait(1); r.handle(p.id, { t: 'tune', s: 'boing' }); assert.equal(n('sound'), 1, 'three seconds between sounds'); wait(2.5); r.handle(p.id, { t: 'tune', s: 'boing' }); assert.equal(n('sound'), 2);
 });
 
