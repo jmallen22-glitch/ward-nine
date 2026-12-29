@@ -108,6 +108,8 @@ export const MODS = [
   { id: 'headspin', pack: 'owner', name: 'Spinning head', tip: 'Round and round', owner: true },
   { id: 'halo', pack: 'owner', name: 'Glowing', tip: 'A light all around you', owner: true },
   { id: 'loud', pack: 'owner', name: 'Loud voice', tip: 'The whole room hears you', owner: true },
+  { id: 'tele', pack: 'owner', name: 'Teleport', tip: 'Point and pull the trigger', owner: true },
+  { id: 'custom', pack: 'boss', name: 'My numbers', tip: 'The sliders in the owner menu', owner: true },
   { id: 'moon', pack: 'room', name: 'Moon gravity', tip: 'Everybody floats', host: true, owner: true },
   { id: 'tinyall', pack: 'room', name: 'Everyone tiny', tip: 'Half size', host: true, owner: true },
   { id: 'giantall', pack: 'room', name: 'Everyone giant', tip: 'Mind your head', host: true, owner: true },
@@ -149,6 +151,7 @@ export const MONSTERS = [
   { id: 'surgeon', name: 'The Surgeon', level: 20, line: 'Blades for fingers. Can put your light out', speed: 1.04, reach: 1.25, shriek: 15, power: { id: 'dark', name: 'Lights out', tip: 'Every torch near you dies for 6 seconds', every: 20, lasts: 1 } },
   { id: 'matron', name: 'The Matron', level: 25, line: 'You go when she calls', speed: 1.06, reach: 1.1, shriek: 12, power: { id: 'call', name: 'Come here', tip: 'Drags the closest person you can see towards you', every: 18, lasts: 0.6 } },
   { id: 'shard', name: 'The Shard', level: 30, line: 'Comes up through the floor', speed: 0.92, reach: 1.3, shriek: 18, power: { id: 'burrow', name: 'Burrow', tip: 'Dig down, and come up close to somebody', every: 24, lasts: 0.8 } },
+  { id: 'widow', name: 'The Widow', level: 35, line: 'Four legs too many. Can spin a web', speed: 1.1, reach: 1.2, shriek: 15, power: { id: 'web', name: 'Web', tip: 'Sticks the closest person you can see to the floor', every: 18, lasts: 0.6 } },
 ];
 /** Ways to play Be the Monster. */
 export const MODES = ['classic', 'shift', 'duo', 'infect'];

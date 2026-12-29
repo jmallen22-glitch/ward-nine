@@ -23,7 +23,7 @@ test('rounds of Be the Monster always end on every map, and both sides can win',
 });
 
 test('roaming goes on for ever, monsters are out there from the start and never get into the safe rooms', () => {
-  const { r, log } = solo(77); const id = r.join({}), me = r.players.get(id); r.tick(TICK); r.tick(TICK); assert.equal(r.phase, 'roam'); assert.equal(r.monsters.length, 2); assert.equal(r.miners.length, 1 + RULES.friends); assert.ok(isSafe(me.x, me.z), 'you wake up in the safe room');
+  const { r, log } = solo(77); const id = r.join({}), me = r.players.get(id); r.tick(TICK); r.tick(TICK); assert.equal(r.phase, 'roam'); assert.equal(r.monsters.length, 4); assert.equal(new Set(r.roamers.map(m => m.kind)).size, 3, 'three different ones'); assert.equal(r.miners.length, 1 + RULES.friends); assert.ok(isSafe(me.x, me.z), 'you wake up in the safe room');
   for (let i = 0; i < 20 * 1800; i++) { r.tick(TICK); for (const m of r.monsters) assert.ok(!isSafe(m.x, m.z), 'a monster got into a safe room'); } assert.ok(log.filter(l => l[1].e === 'cut').length >= 3, 'the power goes now and then');
   assert.equal(r.phase, 'roam'); assert.ok(log.some(l => l[1].e === 'caught')); assert.ok(!log.some(l => l[1].e === 'caught' && l[1].id === id), 'nobody is caught at home');
 });
@@ -170,4 +170,17 @@ test('the red cave is only for level 15 and up', () => {
 test('every lump of ore sits on a wall that can be reached, and none is in the gateway', () => {
   for (const o of M.ORES) { assert.ok(M.openAt(o.x, o.y, o.z, 0.02)); const i = M.toI(o.x), j = M.toJ(o.z), dx = o.x - M.cellX(i), dz = o.z - M.cellZ(j), a = Math.abs(dx) > Math.abs(dz) ? [i + Math.sign(dx), j] : [i, j + Math.sign(dz)]; const x = M.cellX(a[0]), z = M.cellZ(a[1]); assert.ok(o.y > 0 || !M.openAt(x, o.y, z), `ore at ${o.x} ${o.y} ${o.z} has no wall behind it`); assert.ok(o.n >= 1); }
   assert.ok(M.ORES.filter(o => o.n === 6).length >= 8); for (const o of M.ORES) assert.equal(M.inRed(o.x, o.y, o.z), o.n === 6);
+});
+
+test('the owner menu changes how many monsters roam and which ones, and nobody else can', () => {
+  const { r, log } = solo(9, { bots: false }); const a = r.players.get(r.join({ look: {} })), b = r.players.get(r.join({ look: {} })); r.tick(TICK); a.staff = 2; b.staff = 1; const kinds = () => r.roamers.map(m => m.kind);
+  r.handle(b.id, { t: 'staff', a: 'many', n: 6 }); assert.equal(r.roamers.length, 3, 'a moderator cannot'); r.handle(a.id, { t: 'staff', a: 'many', n: 6 }); assert.equal(r.roamers.length, 6); assert.equal(new Set(kinds()).size, 6); r.handle(a.id, { t: 'staff', a: 'many', n: 99 }); assert.equal(r.roamers.length, 6);
+  for (const k of MONSTERS) if (k.id !== 'patient' && k.id !== 'widow') r.handle(a.id, { t: 'staff', a: 'kind', k: k.id, on: false }); assert.ok(kinds().every(k => k === 'widow') && r.roamers.length === 6); r.handle(a.id, { t: 'staff', a: 'kind', k: 'widow', on: false }); assert.equal(r.away.has('widow'), false, 'one kind always stays');
+  r.handle(a.id, { t: 'staff', a: 'many', n: 1 }); assert.equal(r.roamers.length, 1); Object.assign(a, { x: cellX(26), y: 1, z: cellZ(6) }); r.handle(a.id, { t: 'staff', a: 'monbring' }); assert.ok(Math.hypot(r.roamers[0].x - a.x, r.roamers[0].z - a.z) < 7); r.handle(a.id, { t: 'staff', a: 'monsend' }); assert.ok(Math.hypot(r.roamers[0].x - a.x, r.roamers[0].z - a.z) > 15);
+  Object.assign(b, { x: cellX(12), y: 1, z: cellZ(6) }); r.handle(a.id, { t: 'staff', a: 'monhunt', id: b.id }); assert.equal(r.roamers[0].prey, b.id); r.handle(a.id, { t: 'staff', a: 'tp', p: [cellX(31), 1, cellZ(11)] }); assert.equal(M.roomAt(a.x, a.z), 'Atrium'); r.handle(a.id, { t: 'staff', a: 'tp', p: [cellX(0), 1, cellZ(0)] }); assert.equal(M.roomAt(a.x, a.z), 'Atrium', 'not into a wall');
+  a.xp = 0; r.handle(a.id, { t: 'mods', on: ['custom'], sz: 9 }); assert.equal(a.sz, 3); r.handle(b.id, { t: 'mods', on: ['custom', 'tele'], sz: 2 }); assert.equal(b.mods.size, 0); r.leave(a.id); assert.equal(r.many, RULES.roamers, 'back to normal when they go'); assert.equal(r.away.size, 0);
+});
+test('the east wing is part of the main map', () => {
+  for (const [name, i, j] of [['Atrium', 31, 11], ['Operating theatre', 28, 3], ['Chapel', 33, 2], ['Morgue', 26, 18], ['Laundry', 31, 18], ['Nursery', 35, 17]]) { assert.equal(M.roomAt(cellX(i), cellZ(j)), name); assert.ok(path(cellX(12), cellZ(6), cellX(i), cellZ(j), true), `a monster can get to ${name}`); }
+  const { r } = solo(31, { bots: false }); r.join({ look: {} }); let east = 0, n = 0; for (let t = 0; t < 20 * 900; t++) { r.tick(TICK); if (t % 20 === 0) for (const m of r.roamers) { n++; if (m.x > 35) east++; } } console.log('time the monsters spend in the east wing', (100 * east / n).toFixed(0) + '%'); assert.ok(east / n > 0.12 && east / n < 0.7);
 });
