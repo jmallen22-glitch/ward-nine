@@ -1,4 +1,5 @@
 // Ward Nine server: serves the game files and runs every online match. Voice is passed on, never stored.
+import { deflateRawSync } from 'node:zlib';
 import http from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { dirname, extname, join, normalize, sep } from 'node:path';
@@ -10,7 +11,7 @@ import { WebSocketServer } from 'ws';
 import { Room, RULES, TICK } from '../public/shared/room.js';
 import { cleanCode } from '../public/shared/catalog.js';
 
-const LATEST = process.env.LATEST || '2.4';      // the version on the website. Older games are told about it
+const LATEST = process.env.LATEST || '2.5';      // the version on the website. Older games are told about it
 const newer = (a, b) => { const [x, y] = [a, b].map(v => v.split('.').map(Number)); return x[0] > y[0] || (x[0] === y[0] && x[1] > y[1]); };
 const PORT = +process.env.PORT || 8080;
 const MAX_CLIENTS = +process.env.MAX_CLIENTS || 400;
@@ -131,7 +132,7 @@ function enter(ws, m) {
   e.joining = ws;                         // join() speaks to the player before it returns their id
   const id = e.room.join({ name: m.name, look: m.look, want: m.want, kind: m.kind, xp: m.xp });
   e.joining = null; e.clients.set(id, ws); e.empty = 0;
-  ws.pid = id; ws.entry = e; if (ws.staff) e.room.players.get(id).staff = ws.level; if (newer('1.9', ws.ver || '1.3')) e.room.players.get(id).old = true; if (newer('2.0', ws.ver || '1.3')) e.room.players.get(id).old2 = true; if (newer('2.0', ws.ver || '1.3')) e.room.players.get(id).old3 = true;      // 2.1 went out calling itself 2.0, so anything that says 2.0 gets the new way of taking hold
+  ws.pid = id; ws.entry = e; ws.flight = []; ws.got = 0; ws.squeeze = m.z === 1; if (ws.staff) e.room.players.get(id).staff = ws.level; if (newer('1.9', ws.ver || '1.3')) e.room.players.get(id).old = true; if (newer('2.0', ws.ver || '1.3')) e.room.players.get(id).old2 = true; if (newer('2.0', ws.ver || '1.3')) e.room.players.get(id).old3 = true;      // 2.1 went out calling itself 2.0, so anything that says 2.0 gets the new way of taking hold
 
   e.room.roster();
   if (newer(LATEST, ws.ver || '1.3')) setTimeout(() => push(ws, JSON.stringify({ t: 'ev', e: 'say', s: `Version ${LATEST} is out. Get it at ward-nine.onrender.com` })), 7000);
@@ -192,7 +193,7 @@ server.on('upgrade', (req, sock, head) => {
 });
 wss.on('connection', ws => {
   perIp.set(ws.ip, (perIp.get(ws.ip) || 0) + 1);
-  ws.alive = true; ws.seen = Date.now(); ws.tokens = 60; ws.voice = 40; ws.muted = new Set();
+  ws.alive = true; ws.seen = Date.now(); ws.tokens = 60; ws.voice = 40; ws.muted = new Set(); ws.flight = []; ws.got = ws.q = ws.told2 = 0; ws.squeeze = false;
   ws.on('pong', () => { ws.alive = true; });
   ws.on('message', (data, binary) => {
     if (binary) return voice(ws, data);
@@ -200,7 +201,7 @@ wss.on('connection', ws => {
     let m; try { m = JSON.parse(data); } catch { return; }
     if (!m || typeof m !== 'object') return;
     try {
-      if (m.t === 's') ws.seen = Date.now();
+      if (m.t === 's') { ws.seen = Date.now(); if (Number.isInteger(m.q)) ws.q = m.q; if (Number.isInteger(m.k) && m.k > ws.got) { ws.got = m.k; while (ws.flight.length && ws.flight[0].k <= m.k) ws.flight.shift(); } }
       if (m.t === 'enter') { if (ws.tokens > 8) { ws.tokens -= 8; enter(ws, m); } }
       else if (m.t === 'leave') leave(ws);
       else if (m.t === 'mute') { if (!m.on) ws.muted.delete(m.id); else if (ws.muted.size < 64 && Number.isInteger(m.id)) ws.muted.add(m.id); }
@@ -218,13 +219,26 @@ wss.on('connection', ws => {
   });
 });
 
+/** How long ago, in ms, the oldest snapshot left that this player has not said they have seen. Old copies of the game never say. */
+const age = ws => (ws.got > 0 && ws.flight.length ? Date.now() - ws.flight[0].t : 0);
+/** Tells everybody in a room how things stand. Somebody whose connection is slow is told less often, or they would fall further and further behind: what is in the pipe cannot be taken back. */
+function tell(e) {
+  const k = e.n = (e.n || 0) + 1, now = Date.now(), s = JSON.stringify(e.room.snapshot()); let small = null;
+  for (const ws of e.clients.values()) {
+    if (ws.readyState !== 1 || ws.bufferedAmount > 16 * 1024) continue; if ((ws.flight.length >= 14 && ws.got > 0 || age(ws) > 700) && now - ws.told2 < 500) continue;
+    ws.told2 = now; ws.flight.push({ k, t: now }); if (ws.flight.length > 400) ws.flight.shift();
+    if (!ws.squeeze) { ws.send(`{"k":${k},"a":${ws.q},${s.slice(1)}`); continue; }
+    small ??= deflateRawSync(s, { level: 3, windowBits: 12, memLevel: 6 }); const b = Buffer.allocUnsafe(10 + small.length); b.writeUInt16LE(0, 0); b.writeInt32LE(k, 2); b.writeInt32LE(ws.q | 0, 6); small.copy(b, 10); ws.send(b, { binary: true });      // speech starts with who is speaking, and nobody is number 0
+  }
+}
+
 /** Passes one packet of speech to the people close enough to hear it, minus anyone who muted the speaker. */
 function voice(ws, data) {
   const e = ws.entry, me = e?.room.players.get(ws.pid);
   if (!me || ws.gag || data.length < 2 || data.length > 600 || --ws.voice < 0) return;
   const out = Buffer.allocUnsafe(data.length + 2); out.writeUInt16LE(ws.pid, 0); data.copy(out, 2);
   for (const [id, to] of e.clients) {
-    if (id === ws.pid || to.muted.has(ws.pid) || to.readyState !== 1 || to.bufferedAmount > 64 * 1024) continue;
+    if (id === ws.pid || to.muted.has(ws.pid) || to.readyState !== 1 || to.bufferedAmount > 16 * 1024 || age(to) > 900) continue;      /* speech that would come too late is not sent at all */
     const p = e.room.players.get(id);
     if (p && (me.mods.has('loud') || Math.hypot(p.x - me.x, p.z - me.z) < VOICE_RANGE)) to.send(out, { binary: true });
   }
@@ -233,7 +247,7 @@ function voice(ws, data) {
 /** Once a minute, how smoothly a headset is running, so that lag can be found and fixed. No names and no addresses. */
 function speed(ws, m) {
   const n = v => (Number.isFinite(v) ? Math.round(v * 10) / 10 : undefined); if (!Number.isFinite(m.f)) return; const w = ws.slow ??= { f: [], ms: [] }; w.f.push(m.f); if (m.ms > 0) w.ms.push(m.ms); if (Date.now() - (ws.told || 0) < 60000 || w.f.length < 5) return; ws.told = Date.now();
-  const mid = a => a.sort((x, y) => x - y)[a.length >> 1]; console.warn('speed', JSON.stringify({ ver: ws.ver, fps: n(mid(w.f)), worst: n(w.f[0]), of: n(m.hz), ms: n(mid(w.ms)), eyes: n(m.e * 100), here: ws.entry?.clients.size, headset: String(m.d || '').replace(/[^\w ]/g, '').slice(0, 24) })); ws.slow = null;
+  const mid = a => a.sort((x, y) => x - y)[a.length >> 1]; console.warn('speed', JSON.stringify({ ver: ws.ver, fps: n(mid(w.f)), worst: n(w.f[0]), of: n(m.hz), ms: n(mid(w.ms)), behind: n(m.b), send: n(m.x), breaks: n(m.v), wifi: String(m.w || '').slice(0, 3) || undefined, eyes: n(m.e * 100), here: ws.entry?.clients.size, headset: String(m.d || '').replace(/[^\w ]/g, '').slice(0, 24) })); ws.slow = null;
 }
 
 let last = performance.now();
@@ -243,7 +257,7 @@ const loop = setInterval(() => {
   for (const ws of wss.clients) { ws.tokens = Math.min(60, ws.tokens + 45 * dt); ws.voice = Math.min(40, ws.voice + 30 * dt); }
   for (const [code, e] of rooms) {
     if (!e.clients.size) { e.empty += dt; if (e.empty > 20) rooms.delete(code); continue; }
-    try { e.room.tick(dt); const s = JSON.stringify(e.room.snapshot()); for (const ws of e.clients.values()) if (ws.bufferedAmount < 24 * 1024) push(ws, s); }      /* somebody whose connection is slow skips a few, or they would fall further and further behind */
+    try { e.room.tick(dt); tell(e); }
     catch (x) { console.error('room', code, x); }
   }
 }, TICK * 1000);

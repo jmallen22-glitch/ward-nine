@@ -10,6 +10,11 @@ All of it is by Alex-Productions (https://onsound.eu/), from https://www.free-st
 Changes: cut to a loop of about 40 seconds, made mono, and set to one loudness.
 "Brazilian Phonk", "SLAY", "Metaphonk", "Phonk Execution", "Fury", "Badly"
 
+CRINGE ON THE SOUNDBOARD
+All of it is from Mixkit (https://mixkit.co), under the Mixkit Sound Effects Free License, https://mixkit.co/license/#sfxFree
+Changes: made mono, trimmed, and set to one loudness. The echo fart was slowed down and given an echo.
+"Wet accident fart", "Cartoon fart triple", "Farting doubt male laugh", "Long arcade synth fart", "Goat baa stutter", "Donkey scream", "Cartoon kitty begging meow", "Cartoon monkey mocking laugh", "Person nasal laugh", "Falling male scream", "Cartoon girl saying no no no", "Sleeping mouth smacking lips", "Flirtatious double kiss", "Clown horn at circus", "Annoying ballon sounds", "Little boy gibberish talk"
+
 SCREAMS, collected by the C-Dogs SDL project (https://github.com/cxong/cdogs-sdl)
 Changes: an echo was added, and some were slowed down and mixed for the monsters.
 "Male_Thijs_loud_scream" by thanvannispen, http://freesound.org/people/thanvannispen/sounds/9432/, licensed under Creative Commons: By Attribution 4.0

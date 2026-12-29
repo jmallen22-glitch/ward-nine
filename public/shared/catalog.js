@@ -109,6 +109,21 @@ export const MODS = [
   { id: 'halo', pack: 'owner', name: 'Glowing', tip: 'A light all around you', owner: true },
   { id: 'loud', pack: 'owner', name: 'Loud voice', tip: 'The whole room hears you', owner: true },
   { id: 'tele', pack: 'owner', name: 'Teleport', tip: 'Point and pull the trigger', owner: true },
+  { id: 'rocket', pack: 'owner', name: 'Rocket hands', tip: 'Hold grip: fly that way', owner: true },
+  { id: 'spider', pack: 'owner', name: 'Spider hands', tip: 'Grip holds on to any wall', owner: true },
+  { id: 'bounce', pack: 'owner', name: 'Bouncy', tip: 'You bounce off everything', owner: true },
+  { id: 'feather', pack: 'owner', name: 'Feather', tip: 'Fall very slowly', owner: true },
+  { id: 'trail', pack: 'owner', name: 'Rainbow trail', tip: 'Colours follow you', owner: true },
+  { id: 'fire', pack: 'owner', name: 'Fire trail', tip: 'Sparks behind you', owner: true },
+  { id: 'lasers', pack: 'owner', name: 'Laser eyes', tip: 'Red beams where you look', owner: true },
+  { id: 'paws', pack: 'owner', name: 'Giant hands', tip: 'Very big hands', owner: true },
+  { id: 'neck', pack: 'owner', name: 'Long neck', tip: 'Like a giraffe', owner: true },
+  { id: 'fliphead', pack: 'owner', name: 'Upside down head', tip: 'Chin up', owner: true },
+  { id: 'noodle', pack: 'owner', name: 'Noodle arms', tip: 'They will not stay still', owner: true },
+  { id: 'deep', pack: 'owner', name: 'Deep voice', tip: 'Like a giant', owner: true },
+  { id: 'squeak', pack: 'owner', name: 'Squeaky voice', tip: 'Like a mouse', owner: true },
+  { id: 'robot', pack: 'owner', name: 'Robot voice', tip: 'Beep boop', owner: true },
+  { id: 'echo', pack: 'owner', name: 'Echo voice', tip: 'Like in a cave', owner: true },
   { id: 'custom', pack: 'boss', name: 'My numbers', tip: 'The sliders in the owner menu', owner: true },
   { id: 'moon', pack: 'room', name: 'Moon gravity', tip: 'Everybody floats', host: true, owner: true },
   { id: 'tinyall', pack: 'room', name: 'Everyone tiny', tip: 'Half size', host: true, owner: true },
@@ -118,6 +133,11 @@ export const MODS = [
   { id: 'rainbowall', pack: 'room', name: 'Rainbow party', tip: 'Everybody cycles colours', host: true, owner: true },
   { id: 'blackout', pack: 'room', name: 'Lights out', tip: 'Only torches work', host: true, owner: true },
   { id: 'safeall', pack: 'room', name: 'Nobody dies', tip: 'Monsters cannot catch anyone', host: true, owner: true },
+  { id: 'squeakall', pack: 'room', name: 'Squeaky voices', tip: 'Everybody sounds like a mouse', host: true, owner: true },
+  { id: 'bounceall', pack: 'room', name: 'Bouncy floor', tip: 'Everybody bounces', host: true, owner: true },
+  { id: 'icefloor', pack: 'room', name: 'Ice floor', tip: 'Everybody slides', host: true, owner: true },
+  { id: 'neckall', pack: 'room', name: 'Long necks', tip: 'On everybody', host: true, owner: true },
+  { id: 'redall', pack: 'room', name: 'Red lights', tip: 'The whole hospital turns red', host: true, owner: true },
 ];
 export const MOD_IDS = new Set(MODS.map(m => m.id));
 
@@ -161,7 +181,7 @@ export const GEAR = [{ id: 'map', name: 'Map', price: 120 }, { id: 'bag', name: 
 export const REASONS = ['Cheating', 'Being mean', 'Bad name'];
 /** The soundboard, bought in the gear shop. The music is by Kevin MacLeod, see public/sound-credits.txt. */
 export const MUSIC = [{ id: 'monkeys', name: 'Spinning Monkeys' }, { id: 'snitch', name: 'Sneaky Snitch' }, { id: 'duck', name: 'Fluffing a Duck' }, { id: 'polka', name: 'Spazzmatica Polka' }, { id: 'hyper', name: 'Hyperfun' }, { id: 'hustle', name: 'Hustle' }, { id: 'weasel', name: 'Scheming Weasel' }, { id: 'club', name: 'Club Seamus' }, { id: 'cloud', name: 'Cloud Dancer' }, { id: 'grand', name: 'Le Grand Chase' }, { id: 'farting', name: 'Farting Around' }, { id: 'swing', name: 'Hillbilly Swing' }, { id: 'brazil', name: 'Brazilian Phonk' }, { id: 'slay', name: 'SLAY' }, { id: 'meta', name: 'Metaphonk' }, { id: 'execution', name: 'Phonk Execution' }, { id: 'fury', name: 'Fury' }, { id: 'badly', name: 'Badly' }];
-export const SOUNDS = [{ id: 'airhorn', name: 'Air horn' }, { id: 'boom', name: 'Boom' }, { id: 'boing', name: 'Boing' }, { id: 'drums', name: 'Ba dum tss' }, { id: 'trombone', name: 'Sad trombone' }, { id: 'quack', name: 'Quack' }, { id: 'whoopee', name: 'Whoopee' }, { id: 'laugh', name: 'Evil laugh' }, { id: 'scratch', name: 'Record scratch' }, { id: 'laser', name: 'Laser' }, { id: 'ghost', name: 'Ghost' }];
+export const SOUNDS = [{ id: 'airhorn', name: 'Air horn' }, { id: 'boom', name: 'Boom' }, { id: 'boing', name: 'Boing' }, { id: 'drums', name: 'Ba dum tss' }, { id: 'trombone', name: 'Sad trombone' }, { id: 'quack', name: 'Quack' }, { id: 'whoopee', name: 'Whoopee' }, { id: 'laugh', name: 'Evil laugh' }, { id: 'scratch', name: 'Record scratch' }, { id: 'laser', name: 'Laser' }, { id: 'ghost', name: 'Ghost' }, { id: 'wetfart', name: 'Echo fart' }, { id: 'triplefart', name: 'Triple fart' }, { id: 'fartlaugh', name: 'Fart and laugh' }, { id: 'synthfart', name: 'Robot fart' }, { id: 'goat', name: 'Goat' }, { id: 'donkey', name: 'Donkey scream' }, { id: 'kitty', name: 'Begging cat' }, { id: 'monkey', name: 'Monkey laugh' }, { id: 'nasal', name: 'Nose laugh' }, { id: 'fallman', name: 'Falling man' }, { id: 'nonono', name: 'No no no' }, { id: 'lips', name: 'Lip smacking' }, { id: 'kiss', name: 'Kiss kiss' }, { id: 'clown', name: 'Clown horn' }, { id: 'balloon', name: 'Balloon' }, { id: 'gibber', name: 'Gibberish' }];
 export const monster = id => MONSTERS.find(m => m.id === id) || MONSTERS[0];
 /** Experience needed to go from one level to the next grows a little each time. */
 export const levelOf = xp => { let l = 1, need = 60; xp = Math.max(0, xp | 0); while (xp >= need && l < 50) { xp -= need; l++; need = Math.round(need * 1.25); } return { level: l, into: xp, need }; };
